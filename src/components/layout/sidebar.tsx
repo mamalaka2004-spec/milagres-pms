@@ -6,13 +6,14 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, CalendarDays, Users, Home, DollarSign,
   ClipboardList, Sparkles, Settings, ChevronLeft, ChevronRight,
-  X, Leaf, Menu, UserCheck, MessageSquare, Target, TrendingUp, Megaphone,
+  X, Menu, UserCheck, MessageSquare, Target, TrendingUp, Megaphone,
   BadgeDollarSign, Globe, BookOpen, BedDouble, BookUser,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useMode } from "@/lib/mode";
 import type { Mode } from "@/lib/mode/types";
+import { BrandLeaf, BrandWordmark } from "@/components/brand/logo";
 
 interface NavItem {
   id: string;
@@ -86,14 +87,11 @@ export function Sidebar({ mobileOpen, onMobileClose, role }: SidebarProps) {
         )}
       >
         <div className="w-9 h-9 rounded-full bg-brand-500 flex items-center justify-center shrink-0">
-          <Leaf size={18} className="text-brand-100" strokeWidth={2.5} aria-hidden="true" />
+          <BrandLeaf className="w-[21px] h-auto text-[#F4EDDA]" />
         </div>
         {!collapsed && (
-          <div className="min-w-0">
-            <div className="font-bold text-sm tracking-wide text-gray-900">MILAGRES</div>
-            <div className="text-[9px] text-gray-400 tracking-[0.2em] uppercase">
-              Hospedagens
-            </div>
+          <div className="min-w-0 text-brand-700">
+            <BrandWordmark className="h-[26px] w-auto" />
           </div>
         )}
         {/* Mobile close */}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { BrandLeaf, BrandWordmark } from "@/components/brand/logo";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -42,12 +43,11 @@ export default function LoginPage() {
       {/* Mobile logo */}
       <div className="lg:hidden text-center mb-8">
         <div className="w-12 h-12 rounded-full bg-brand-500 flex items-center justify-center mx-auto mb-4">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F0EBE0" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M11 20A7 7 0 0 1 9.8 6.9C15.5 4.9 17 3.1 17 3.1s.4 2 .4 4.9A12 12 0 0 1 11 20z" />
-          </svg>
+          <BrandLeaf className="w-7 h-auto text-[#F4EDDA]" />
         </div>
-        <h1 className="font-heading text-2xl text-gray-900 tracking-wider">MILAGRES</h1>
-        <p className="font-body text-[10px] text-gray-400 tracking-[0.25em] uppercase">Hospedagens</p>
+        <h1 className="text-brand-700">
+          <BrandWordmark className="h-10 w-auto mx-auto" />
+        </h1>
       </div>
 
       {/* Form card */}

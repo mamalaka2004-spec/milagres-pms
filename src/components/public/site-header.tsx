@@ -1,8 +1,10 @@
 "use client";
+import { BrandLeaf, BrandWordmark } from "@/components/brand/logo";
+
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Leaf, MessageCircle, Menu, X } from "lucide-react";
+import { MessageCircle, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 interface SiteHeaderProps {
@@ -35,25 +37,10 @@ export function SiteHeader({ transparent = false, whatsappUrl = "https://wa.me/5
       <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 md:h-[72px] flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2 md:gap-3">
           <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-brand-500 flex items-center justify-center shrink-0">
-            <Leaf size={16} className="text-brand-100" strokeWidth={2.5} aria-hidden="true" />
+            <BrandLeaf className="w-[18px] md:w-5 h-auto text-[#F4EDDA]" />
           </div>
-          <div className="hidden md:block">
-            <div
-              className={cn(
-                "font-heading text-base font-semibold tracking-[0.15em]",
-                overlay ? "text-brand-100" : "text-brand-700"
-              )}
-            >
-              MILAGRES
-            </div>
-            <div
-              className={cn(
-                "text-[8px] font-light tracking-[0.4em] uppercase",
-                overlay ? "text-brand-100/80" : "text-gray-500"
-              )}
-            >
-              Hospedagens
-            </div>
+          <div className={cn("hidden md:block", overlay ? "text-[#F4EDDA]" : "text-brand-700")}>
+            <BrandWordmark className="h-7 w-auto" />
           </div>
         </Link>
 
@@ -158,9 +145,9 @@ export function SiteFooter({ whatsappUrl = "https://wa.me/5582999999999" }: { wh
         <div>
           <div className="flex items-center gap-2 mb-3">
             <div className="w-8 h-8 rounded-full bg-brand-500 flex items-center justify-center">
-              <Leaf size={14} className="text-brand-100" aria-hidden="true" />
+              <BrandLeaf className="w-[18px] h-auto text-[#F4EDDA]" />
             </div>
-            <span className="font-heading text-base tracking-[0.15em]">MILAGRES</span>
+            <BrandWordmark className="h-7 w-auto text-[#F4EDDA]" />
           </div>
           <p className="text-sm text-brand-100/70 leading-relaxed max-w-xs">
             Propriedades exclusivas em São Miguel dos Milagres, Alagoas.
