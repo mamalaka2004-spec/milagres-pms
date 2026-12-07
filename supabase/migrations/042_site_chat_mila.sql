@@ -1,0 +1,3 @@
+-- Histórico do chat do site (Mila): sessões, mensagens, origem da visita, contato do lead e cliques.
+-- Aplicado pelo MCP do Supabase em 2026-12-07 (site_chat_log e site_chat_tracking_leads).
+-- Ver o conteúdo completo nas migrations remotas do projeto.

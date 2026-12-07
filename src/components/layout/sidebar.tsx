@@ -7,7 +7,7 @@ import {
   LayoutDashboard, CalendarDays, Users, Home, DollarSign,
   ClipboardList, Sparkles, Settings, ChevronLeft, ChevronRight,
   X, Menu, UserCheck, MessageSquare, Target, TrendingUp, Megaphone,
-  BadgeDollarSign, Globe, BookOpen, BedDouble, BookUser,
+  BadgeDollarSign, Globe, BookOpen, BedDouble, BookUser, Bot,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -30,6 +30,7 @@ const navItems: NavItem[] = [
   { id: "calendar", label: "Agenda", href: "/calendar", icon: CalendarDays, modes: ["locacao"] },
   { id: "guests", label: "Hóspedes", href: "/guests", icon: Users, modes: ["locacao"] },
   { id: "conversations", label: "Chat Reservas", href: "/conversations", icon: MessageSquare, modes: ["locacao"] },
+  { id: "mila", label: "Chat do Site", href: "/mila", icon: Bot },
   { id: "vendas", label: "Chat Vendas", href: "/vendas", icon: Target, modes: ["vendas"] },
   { id: "campaigns", label: "Campanhas", href: "/campaigns", icon: Megaphone },
   { id: "contacts", label: "Contatos", href: "/contacts", icon: BookUser },

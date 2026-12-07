@@ -12,6 +12,7 @@ const pageTitles: Record<string, string> = {
   "/calendar": "Agenda",
   "/guests": "Hóspedes",
   "/conversations": "Chat Reservas",
+  "/mila": "Chat do Site",
   "/vendas": "Chat Vendas",
   "/properties": "Imóveis",
   "/market": "Análise de Mercado",
