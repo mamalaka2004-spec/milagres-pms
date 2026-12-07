@@ -39,6 +39,8 @@ export interface AiAgent {
   n8n_url: string | null;
   history_limit: number;
   max_tool_loops: number;
+  /** Comportamento da IA de Reservas (migration 043). */
+  behavior?: Record<string, unknown> | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -93,6 +95,7 @@ export const ALL_TOOL_NAMES: string[] = TOOL_CATALOG.map((t) => t.name);
 // ─── Modelos por provider (só OpenAI executa nesta fase; demais = futuro) ───
 export const PROVIDER_MODELS: Record<AiProvider, { value: string; label: string }[]> = {
   openai: [
+    { value: "gpt-5.6-luna", label: "GPT-5.6 Luna (igual à Mila do site)" },
     { value: "gpt-4o-mini", label: "GPT-4o mini (rápido/barato)" },
     { value: "gpt-4o", label: "GPT-4o" },
     { value: "gpt-4.1-mini", label: "GPT-4.1 mini" },

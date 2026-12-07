@@ -7,6 +7,7 @@ import {
 import { isOutsideBusinessHours } from "@/lib/whatsapp/auth";
 import { handleCampaignInbound } from "@/lib/campaigns/inbound";
 import { maybePauseOnHumanReply } from "@/lib/whatsapp/human-takeover";
+import { isAiEcho, pmsAgentForLine, registerHumanMessage, scheduleReply } from "@/lib/reservas-ai/control";
 import { createNotification } from "@/lib/notifications/create";
 import { rehostInboundMediaDetailed } from "@/lib/whatsapp/media";
 import { inboundWebhookSchema } from "@/lib/validations/whatsapp";
@@ -104,6 +105,14 @@ export async function POST(request: NextRequest) {
     // sent messages echo back here too, but dedup on external_id keeps them single.)
     const fromMe = payload.from_me === true;
 
+    // IA de Reservas executada pelo próprio PMS (agente "api_route" vinculado à linha).
+    const pmsAi = await pmsAgentForLine(line.company_id, line.id);
+
+    // Eco da própria IA chegando antes do external_id ser gravado: não duplica nem pausa.
+    if (fromMe && pmsAi && (await isAiEcho(conv.id, payload.text, payload.external_id))) {
+      return apiSuccess({ conversation_id: conv.id, message_id: null, human_took_over: false, ai_should_respond: false, ai_echo: true });
+    }
+
     const message = await appendMessage({
       conversationId: conv.id,
       direction: fromMe ? "outbound" : "inbound",
@@ -123,7 +132,19 @@ export async function POST(request: NextRequest) {
     // IA desta conversa (com guardas para não confundir com o eco da própria
     // IA). Nunca derruba o webhook.
     let humanTookOver = false;
-    if (fromMe) {
+    if (fromMe && pmsAi) {
+      // Mensagem da equipe pelo celular (eco da IA já foi filtrado acima; mensagem
+      // de campanha ou da própria IA deduplicada pelo external_id não conta).
+      const isOwn = message.sender === "ai" || (message.metadata as { campaign_id?: string } | null)?.campaign_id;
+      if (!isOwn) {
+        try {
+          await registerHumanMessage(conv.id, pmsAi.behavior);
+          humanTookOver = conv.ai_active === true;
+        } catch (e) {
+          console.error("[inbound] registro de humano falhou:", e);
+        }
+      }
+    } else if (fromMe) {
       try {
         humanTookOver = await maybePauseOnHumanReply({
           companyId: line.company_id,
@@ -179,7 +200,17 @@ export async function POST(request: NextRequest) {
     // Never auto-reply to our own outgoing messages.
     // Conversas vindas de campanha: a IA responde MESMO em horário comercial
     // (override só para respostas de campanha); opt-out silencia a IA.
+    // IA de Reservas do PMS: agenda a resposta (o worker ai-tick responde); o n8n não chama a ai-reply.
+    if (pmsAi && !fromMe && !campaignOptOut && aiMasterEnabled && line.ai_enabled && conv.ai_active && conv.status === "open") {
+      try {
+        await scheduleReply(conv, pmsAi.behavior);
+      } catch (e) {
+        console.error("[inbound] agendar resposta da IA falhou:", e);
+      }
+    }
+
     const aiShouldRespond =
+      !pmsAi &&
       !fromMe &&
       !campaignOptOut &&
       aiMasterEnabled &&

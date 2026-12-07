@@ -8,6 +8,7 @@ import {
 } from "@/lib/db/queries/whatsapp";
 import { messageSendSchema } from "@/lib/validations/whatsapp";
 import { sendText, sendMedia } from "@/lib/whatsapp/evolution";
+import { pmsAgentForLine, registerHumanMessage } from "@/lib/reservas-ai/control";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   apiSuccess,
@@ -126,6 +127,14 @@ export async function POST(request: NextRequest, { params }: Params) {
           }),
         }).catch((err) => console.error("[whatsapp] outbound webhook failed:", err));
       }
+    }
+
+    // Mensagem da equipe pelo painel: pausa a IA de Reservas desta conversa (regras do agente).
+    try {
+      const pmsAi = await pmsAgentForLine(conv.company_id, conv.line_id);
+      if (pmsAi) await registerHumanMessage(id, pmsAi.behavior);
+    } catch (e) {
+      console.error("[whatsapp] pausa da IA após mensagem da equipe falhou:", e);
     }
 
     // Resolve the message status so the UI reflects sent/failed (realtime UPDATE picks it up).

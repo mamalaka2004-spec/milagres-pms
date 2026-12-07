@@ -47,6 +47,7 @@ export const agentCreateSchema = z.object({
   history_limit: z.coerce.number().int().min(1).max(100).default(20),
   // min(1): 0 loops desativaria a geração silenciosamente (nenhuma chamada ao LLM).
   max_tool_loops: z.coerce.number().int().min(1).max(10).default(3),
+  behavior: z.record(z.string(), z.unknown()).optional(),
 });
 
 // Update = tudo opcional (sem defaults, pra permitir patch parcial).
@@ -71,6 +72,8 @@ export const agentUpdateSchema = z.object({
   n8n_url: z.string().url().max(500).nullable().optional(),
   history_limit: z.coerce.number().int().min(1).max(100).optional(),
   max_tool_loops: z.coerce.number().int().min(1).max(10).optional(),
+  // Comportamento da IA de Reservas (pausa, retomada, follow-up…); validado em resolveBehavior.
+  behavior: z.record(z.string(), z.unknown()).optional(),
 });
 
 // Vincular agente a um canal (linha) OU a uma feature. Exatamente um dos dois.

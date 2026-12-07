@@ -1,4 +1,5 @@
 "use client";
+import { AgentSandbox, BehaviorEditor } from "@/components/settings/reservas-ai-panel";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Loader2, Bot, Save, X, Sparkles, MessageSquare } from "lucide-react";
@@ -420,6 +421,14 @@ function AgentEditor({
           <Input type="number" min={1} max={10} disabled={disabled} value={draft.max_tool_loops ?? 3} onChange={(e) => set("max_tool_loops", Number(e.target.value))} />
         </Field>
       </div>
+
+      {/* IA de Reservas no WhatsApp (execução pela plataforma) */}
+      {(draft.execution || "api_route") === "api_route" && (
+        <>
+          <BehaviorEditor value={draft.behavior} disabled={disabled} onChange={(b) => set("behavior", b as unknown as AiAgent["behavior"])} />
+          {!isNew && draft.id && <AgentSandbox agentId={draft.id} />}
+        </>
+      )}
 
       {/* Ações */}
       {canEdit && (
