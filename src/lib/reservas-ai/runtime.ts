@@ -212,6 +212,21 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
     ctx.handoff = { motivo: "comprovante", resumo: "A pessoa enviou o comprovante/print da reserva para conferência." };
   }
 
+  // Rede de segurança: a resposta promete que a equipe vai agir, mas a IA não chamou a ferramenta.
+  // Sem isso a conversa não pausaria e a equipe não seria avisada.
+  if (!ctx.handoff && input.mode === "reply" && /\b(a|nossa) equipe\b[^.!?\n]{0,60}\b(passa|passar|vai|confirma|responde|envia|d[aá] sequ[eê]ncia|te chama|retorna|entra em contato)/i.test(text)) {
+    const motivo = /valor|pre[cç]o|di[aá]ria|pacote/i.test(text) ? "valor" : /reserva/i.test(text) ? "reserva" : "duvida";
+    const p = ctx.profile;
+    const resumo = [
+      p.nome && `Nome: ${p.nome}`,
+      p.checkin && p.checkout && `Datas: ${p.checkin} a ${p.checkout}`,
+      (p.adultos || p.criancas) && `Pessoas: ${p.adultos ?? 0} adultos${p.criancas ? ` + ${p.criancas} crianças` : ""}`,
+      p.imoveis_interesse?.length && `Interesse: ${p.imoveis_interesse.join(", ")}`,
+      `A IA disse ao contato: "${text.slice(0, 200)}"`,
+    ].filter(Boolean).join(" · ");
+    ctx.handoff = { motivo, resumo };
+  }
+
   if (!text && ctx.handoff) text = "Já passei para a equipe, que te responde por aqui em breve.";
   return { text: toWhatsApp(text), handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
 }
