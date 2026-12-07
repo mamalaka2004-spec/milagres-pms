@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
+import { DispCard, EventRow, Md, PropCards, useCatalog } from "@/components/mila/mirror";
 
 type Session = {
   id: string;
@@ -33,6 +34,8 @@ type Session = {
   lead_name: string | null;
   lead_phone: string | null;
   lead_email: string | null;
+  nudge_seen?: boolean | null;
+  chat_opened?: boolean | null;
 };
 type Message = { id: number; session_id: string; created_at: string; role: "user" | "assistant" | "event"; content: string; page: string | null; meta: Record<string, unknown> | null };
 
@@ -43,7 +46,8 @@ const PERIODS = [
   { id: "90", label: "90 dias", days: 90 },
 ] as const;
 const FILTERS = [
-  ["all", "Todas"],
+  ["all", "Conversas"],
+  ["visits", "Todas as visitas"],
   ["live", "Ao vivo"],
   ["lead", "Com contato"],
   ["wa", "Foram ao WhatsApp"],
@@ -131,10 +135,19 @@ export function MilaShell() {
   }, [sessions, days]);
 
   const stats = useMemo(() => {
-    const n = inPeriod.length;
-    const count = (f: (s: Session) => boolean) => inPeriod.filter(f).length;
+    const convs = inPeriod.filter((s) => s.msg_count > 0);
+    const n = convs.length;
+    const count = (f: (s: Session) => boolean) => convs.filter(f).length;
+    const funnel = [
+      { label: "Viram o convite da Mila", v: inPeriod.filter((s) => s.nudge_seen).length },
+      { label: "Abriram o chat", v: inPeriod.filter((s) => s.chat_opened || s.msg_count > 0).length },
+      { label: "Conversaram", v: n },
+      { label: "Consultaram datas", v: convs.filter((s) => s.avail_checked).length },
+      { label: "Deixaram contato", v: convs.filter(hasLead).length },
+      { label: "Foram ao WhatsApp", v: inPeriod.filter((s) => s.wa_clicked).length },
+    ];
     const bySource = new Map<string, { total: number; leads: number; wa: number }>();
-    for (const s of inPeriod) {
+    for (const s of convs) {
       const k = sourceLabel(s);
       const v = bySource.get(k) ?? { total: 0, leads: 0, wa: 0 };
       v.total++;
@@ -152,12 +165,14 @@ export function MilaShell() {
       price: count((s) => !!s.price_checked),
       avail: count((s) => s.avail_checked),
       sources: [...bySource.entries()].sort((a, b) => b[1].total - a[1].total),
+      funnel,
     };
   }, [inPeriod, sessions]);
 
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sessions.filter((s) => {
+      if (filter !== "visits" && !s.msg_count && filter !== "live") return false;
       if (filter === "live" && !isLive(s)) return false;
       if (filter === "lead" && !hasLead(s)) return false;
       if (filter === "wa" && !s.wa_clicked) return false;
@@ -202,6 +217,26 @@ export function MilaShell() {
         <Kpi label="Clicaram no WhatsApp" value={stats.wa} hint={pct(stats.wa)} />
         <Kpi label="Consultaram datas" value={stats.avail} hint={pct(stats.avail)} />
         <Kpi label="Viram preço" value={stats.price} hint={pct(stats.price)} />
+      </div>
+
+      {/* Funil */}
+      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <h2 className="mb-2 text-sm font-bold text-gray-800">Do convite ao WhatsApp</h2>
+        <ul className="space-y-1.5">
+          {stats.funnel.map((f) => {
+            const top = Math.max(1, stats.funnel[0].v, stats.funnel[1].v);
+            return (
+              <li key={f.label} className="grid grid-cols-[150px_1fr_auto] items-center gap-2 text-xs sm:grid-cols-[190px_1fr_auto]">
+                <span className="truncate font-medium text-gray-700">{f.label}</span>
+                <span className="h-2.5 overflow-hidden rounded-full bg-gray-100">
+                  <span className="block h-full rounded-full bg-brand-500" style={{ width: `${Math.max(2, (f.v / top) * 100)}%` }} />
+                </span>
+                <span className="tabular-nums text-gray-600">{f.v}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-2 text-[11px] text-gray-400">Convite e abertura do chat contam desde 7/12/2026, quando o site passou a registrar esses cliques.</p>
       </div>
 
       {/* Origem */}
@@ -322,6 +357,7 @@ export function MilaShell() {
 
 function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any }; supabase: ReturnType<typeof createClient>; s: Session; onBack: () => void }) { // eslint-disable-line @typescript-eslint/no-explicit-any
   const [msgs, setMsgs] = useState<Message[]>([]);
+  const cat = useCatalog();
   const [loading, setLoading] = useState(true);
   const scroll = useRef<HTMLDivElement>(null);
 
@@ -396,51 +432,36 @@ function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any };
         {loading ? (
           <div className="flex justify-center p-4 text-gray-400"><Loader2 className="animate-spin" size={16} /></div>
         ) : (
-          msgs.map((m) =>
-            m.role === "event" ? (
-              <div key={m.id} className="flex justify-center">
-                <span className="inline-flex max-w-[90%] items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800">
-                  <MousePointerClick size={11} className="shrink-0" /> {m.content} · {format(new Date(m.created_at), "HH:mm")}
-                </span>
-              </div>
-            ) : (
-              <div key={m.id} className={cn("flex", m.role === "user" ? "justify-end" : "justify-start")}>
-                <div
-                  className={cn(
-                    "max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-sm",
-                    m.role === "user" ? "rounded-br-md bg-brand-500 text-white" : "rounded-bl-md bg-white text-gray-800",
-                  )}
-                >
-                  <Bold text={m.content} />
-                  <div className={cn("mt-1 flex flex-wrap items-center gap-1.5 text-[10px]", m.role === "user" ? "text-white/70" : "text-gray-400")}>
-                    {m.role === "assistant" && <span className="font-semibold">Mila</span>}
-                    <span>{format(new Date(m.created_at), "HH:mm")}</span>
-                    {m.role === "user" && m.page && <span>· {pageLabel(m.page)}</span>}
-                    {m.meta?.avail ? (
-                      <span className="inline-flex items-center gap-0.5"><CalendarCheck size={10} /> mostrou disponibilidade</span>
-                    ) : null}
-                    {m.meta?.handoff ? (
-                      <span className="inline-flex items-center gap-0.5"><MessageCircle size={10} /> indicou o WhatsApp</span>
-                    ) : null}
+          msgs.map((m) => {
+            if (m.role === "event") return <EventRow key={m.id} m={m} cat={cat} />;
+            const meta = (m.meta ?? {}) as Record<string, unknown>;
+            const disp = meta.disp as Parameters<typeof DispCard>[0]["d"] | undefined;
+            const props = Array.isArray(meta.props) ? (meta.props as string[]) : [];
+            return (
+              <div key={m.id} className={cn("flex flex-col gap-1.5", m.role === "user" ? "items-end" : "items-start")}>
+                {m.content !== "(cartão de disponibilidade)" && (
+                  <div className={cn("max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm", m.role === "user" ? "rounded-br-md bg-brand-500 text-white" : "rounded-bl-md bg-white text-gray-800")}>
+                    {m.role === "user" ? <span className="whitespace-pre-wrap">{m.content}</span> : <Md text={m.content} />}
+                    <div className={cn("mt-1 flex flex-wrap items-center gap-1.5 text-[10px]", m.role === "user" ? "text-white/70" : "text-gray-400")}>
+                      {m.role === "assistant" && <span className="font-semibold">Mila</span>}
+                      <span>{format(new Date(m.created_at), "HH:mm")}</span>
+                      {m.role === "user" && m.page && <span>· {pageLabel(m.page)}</span>}
+                      {meta.handoff ? <span className="inline-flex items-center gap-0.5"><MessageCircle size={10} /> mostrou o botão do WhatsApp</span> : null}
+                    </div>
                   </div>
-                </div>
+                )}
+                {disp && <DispCard d={disp} cat={cat} />}
+                {!disp && props.length > 0 && <PropCards slugs={props} cat={cat} />}
+                {!disp && meta.avail && !props.length ? <span className="text-[11px] text-gray-400"><CalendarCheck size={10} className="mr-0.5 inline" />mostrou um cartão de disponibilidade (registrado antes do espelho)</span> : null}
               </div>
-            ),
-          )
+            );
+          })
         )}
       </div>
     </>
   );
 }
 
-/** Mostra o **negrito** das respostas da Mila sem os asteriscos. */
-function Bold({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))}
-    </>
-  );
-}
 
 function Kpi({ label, value, hint, accent }: { label: string; value: number; hint?: string; accent?: boolean }) {
   return (
