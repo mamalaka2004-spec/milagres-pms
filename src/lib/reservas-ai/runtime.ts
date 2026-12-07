@@ -139,7 +139,7 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
   const base = await siteKnowledge();
   const persona = input.agent.system_prompt?.trim() || RESERVAS_PROMPT;
   const ctxLines = [
-    `Agora: ${nowLabel()} (horário de Alagoas). Hoje é ${todayISO()} (ano-mês-dia). Datas sem ano são a próxima ocorrência a partir de hoje.`,
+    `Agora: ${nowLabel()} (horário de Alagoas). Hoje é ${todayISO()} (ano-mês-dia). Datas sem ano são SEMPRE a próxima ocorrência a partir de hoje, mesmo que a conversa tenha falado de outro ano antes (ex.: em dezembro, "29/12 a 02/01" é o Réveillon deste ano). Na dúvida, confirme o ano com a pessoa.`,
     input.contactName ? `Nome no WhatsApp: ${input.contactName} (confirme o nome se não tiver certeza).` : "Nome ainda não informado.",
     `Perfil já registrado: ${JSON.stringify(input.profile ?? {})}`,
   ];
