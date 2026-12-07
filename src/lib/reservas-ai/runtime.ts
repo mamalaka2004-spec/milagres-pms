@@ -198,9 +198,17 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
     return { text: "", skipped: "a IA decidiu não mandar follow-up", profile: ctx.profile, tools: used, model, tokens };
   }
 
+  // Pediu o print/PDF a quem diz ter reserva (sem reserva no sistema): marca o perfil mesmo se a IA esquecer.
+  const askedProof = /\b(print|pdf|comprovante|confirma[cç][aã]o d[aoe])/i.test(text);
+  const noReservation = used.some((u) => u.name === "minha_reserva" && (u.result as { encontrada?: boolean })?.encontrada === false);
+  if (askedProof && (noReservation || ctx.profile.tipo === "diz_ter_reserva")) {
+    ctx.profile.aguardando_comprovante = true;
+    if (!ctx.profile.tipo || ctx.profile.tipo === "outro" || ctx.profile.tipo === "lead") ctx.profile.tipo = "diz_ter_reserva";
+  }
+
   // Rede de segurança: pediu comprovante e chegou imagem/documento, mas a IA não passou para a equipe.
   const last = input.history[input.history.length - 1];
-  if (!ctx.handoff && ctx.profile.aguardando_comprovante && last?.direction === "inbound" && ["image", "document"].includes(last.message_type)) {
+  if (!ctx.handoff && (ctx.profile.aguardando_comprovante || ctx.profile.tipo === "diz_ter_reserva") && last?.direction === "inbound" && ["image", "document"].includes(last.message_type)) {
     ctx.handoff = { motivo: "comprovante", resumo: "A pessoa enviou o comprovante/print da reserva para conferência." };
   }
 

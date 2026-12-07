@@ -131,7 +131,7 @@ const consultarConversaSite: Handler = async (a, ctx) => {
 
 const minhaReserva: Handler = async (_a, ctx) => {
   const guest = await resolveGuestByPhone(ctx.companyId, ctx.contactPhone);
-  if (!guest) return { encontrada: false, aviso: "Nenhuma reserva neste número no sistema. Se a pessoa diz que reservou, peça o print ou PDF da reserva." };
+  if (!guest) return { encontrada: false, aviso: "Nenhuma reserva neste número no sistema. Se a pessoa diz que reservou, peça o print ou PDF da reserva e registre tipo diz_ter_reserva com aguardando_comprovante = true." };
   if (guest === "ambiguous") return { encontrada: false, aviso: "Não foi possível identificar com segurança. Peça o print ou PDF da reserva." };
   const db = createAdminClient();
   const { data } = await (db.from("reservations") as any)
@@ -143,7 +143,7 @@ const minhaReserva: Handler = async (_a, ctx) => {
     .order("check_in_date", { ascending: true })
     .limit(5);
   const rows = (data ?? []) as any[];
-  if (!rows.length) return { encontrada: false, hospede: guest.full_name, aviso: "Sem reservas atuais ou futuras. Se a pessoa diz que reservou, peça o print ou PDF." };
+  if (!rows.length) return { encontrada: false, hospede: guest.full_name, aviso: "Sem reservas atuais ou futuras. Se a pessoa diz que reservou, peça o print ou PDF e registre tipo diz_ter_reserva com aguardando_comprovante = true." };
   const today = todayISO();
   return {
     encontrada: true,
