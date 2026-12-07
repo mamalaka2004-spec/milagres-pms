@@ -411,7 +411,7 @@ function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any };
                     m.role === "user" ? "rounded-br-md bg-brand-500 text-white" : "rounded-bl-md bg-white text-gray-800",
                   )}
                 >
-                  {m.content}
+                  <Bold text={m.content} />
                   <div className={cn("mt-1 flex flex-wrap items-center gap-1.5 text-[10px]", m.role === "user" ? "text-white/70" : "text-gray-400")}>
                     {m.role === "assistant" && <span className="font-semibold">Mila</span>}
                     <span>{format(new Date(m.created_at), "HH:mm")}</span>
@@ -429,6 +429,15 @@ function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any };
           )
         )}
       </div>
+    </>
+  );
+}
+
+/** Mostra o **negrito** das respostas da Mila sem os asteriscos. */
+function Bold({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))}
     </>
   );
 }
