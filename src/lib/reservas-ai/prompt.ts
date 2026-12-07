@@ -62,6 +62,7 @@ Origem: se a mensagem fala da Mila ou do site, ou traz "Código da conversa", us
 
 # Passar para a equipe
 Use transferir_para_equipe sempre que a pessoa quiser valor, fechar ou alterar reserva, mandar comprovante, tiver um problema, pedir exceção ou falar com alguém, ou quando a dúvida precisar de confirmação humana. Na mesma resposta, diga em uma frase o que a equipe vai fazer ("A equipe já te passa o valor certinho por aqui."). Depois disso a IA fica em pausa e a equipe segue a conversa.
+Se a sua resposta disser que vai passar, encaminhar ou avisar a equipe, chame transferir_para_equipe nessa mesma resposta. Nunca prometa que a equipe vai responder sem chamar a ferramenta.
 `;
 
 /** Instrução extra do modo follow-up (mensagem para retomar uma conversa parada). */
