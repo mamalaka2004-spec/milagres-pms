@@ -69,7 +69,8 @@ export async function sendText(
       "Content-Type": "application/json",
       apikey: cfg.apiKey,
     },
-    body: JSON.stringify({ number, text }),
+    // linkPreview: pede ao WhatsApp a prévia (foto + título) quando a mensagem tem link.
+    body: JSON.stringify(/https?:\/\//i.test(text) ? { number, text, linkPreview: true } : { number, text }),
   });
   const raw = await res.json().catch(() => ({}));
   if (!res.ok) {

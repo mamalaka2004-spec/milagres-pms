@@ -5,6 +5,7 @@ import { Send, Loader2, AlertCircle, Paperclip, Mic, Trash2, X, Sparkles, FileTe
 import { cn } from "@/lib/utils/cn";
 import { AiAssistBar } from "@/components/chat/ai-assist-bar";
 import { ComposerTools } from "@/components/chat/composer-tools";
+import { SiteSharePicker, type SiteShareItem } from "@/components/chat/site-share-picker";
 
 interface ApiResp<T> { success: boolean; data?: T; error?: string }
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -59,6 +60,8 @@ export function ChatComposer({
 }) {
   const [text, setText] = useState("");
   const [pending, setPending] = useState<PendingMedia | null>(null);
+  // Foto do site (já hospedada no site) escolhida no botão "Enviar site": vai como imagem + legenda.
+  const [siteShare, setSiteShare] = useState<SiteShareItem | null>(null);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -81,7 +84,20 @@ export function ChatComposer({
     if (!f) return;
     if (f.size > 16 * 1024 * 1024) { setErr("Arquivo muito grande (máx. 16MB)."); return; }
     setErr(null);
+    setSiteShare(null);
     setPending({ file: f, previewUrl: URL.createObjectURL(f), kind: kindOf(f) });
+  }
+
+  function pickSiteShare(item: SiteShareItem) {
+    clearPending();
+    // Troca a legenda de um item anterior; mantém o que a atendente já tinha digitado.
+    setText((prev) => {
+      const base = siteShare && prev.endsWith(siteShare.caption) ? prev.slice(0, -siteShare.caption.length).trimEnd() : prev.trim();
+      return base ? `${base}\n\n${item.caption}` : item.caption;
+    });
+    setSiteShare(item);
+    setErr(null);
+    taRef.current?.focus();
   }
 
   function clearPending() {
@@ -102,12 +118,24 @@ export function ChatComposer({
 
   const send = async () => {
     if (sending || recording) return;
-    if (!text.trim() && !pending) return;
+    if (!text.trim() && !pending && !siteShare) return;
     setSending(true); setErr(null);
     try {
       if (pending) {
         await uploadAndPost(pending.file, text);
         clearPending();
+      } else if (siteShare) {
+        await api(`/api/whatsapp/conversations/${conversationId}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            media_url: siteShare.image,
+            media_mime_type: "image/jpeg",
+            file_name: `${siteShare.slug}.jpg`,
+            text: text.trim() || siteShare.caption,
+          }),
+        });
+        setSiteShare(null);
       } else {
         await api(`/api/whatsapp/conversations/${conversationId}/messages`, {
           method: "POST",
@@ -170,7 +198,7 @@ export function ChatComposer({
     recorderRef.current?.stop();
   };
 
-  const canSend = (!!text.trim() || !!pending) && !sending;
+  const canSend = (!!text.trim() || !!pending || !!siteShare) && !sending;
 
   return (
     <div className="p-3 border-t border-gray-100 bg-white shrink-0">
@@ -205,6 +233,25 @@ export function ChatComposer({
         </div>
       )}
 
+      {/* Foto do site escolhida em "Enviar site" */}
+      {siteShare && (
+        <div className="mb-2 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={siteShare.image} alt="" className="w-20 h-[42px] rounded-lg object-cover bg-gray-100" />
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-gray-800 truncate">{siteShare.name}</div>
+            <div className="text-[10px] text-gray-400">Vai como foto com a legenda abaixo (revise antes de enviar)</div>
+          </div>
+          <button
+            onClick={() => { setText((prev) => (prev.endsWith(siteShare.caption) ? prev.slice(0, -siteShare.caption.length).trimEnd() : prev)); setSiteShare(null); }}
+            aria-label="Remover foto do site"
+            className="text-gray-400 hover:text-rose-600 p-1 rounded hover:bg-gray-100 transition-colors duration-150"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {recording ? (
         <div className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5">
           <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
@@ -220,6 +267,7 @@ export function ChatComposer({
       ) : (
         <div className="flex gap-2 items-end">
           <ComposerTools accent={accent} onInsert={(t) => setText((prev) => prev + t)} variables={{ nome: contactName, empresa: "Milagres Hospedagens", telefone: contactPhone }} />
+          {purpose === "booking" && <SiteSharePicker accent={accent} onPick={pickSiteShare} />}
 
           <input ref={fileRef} type="file" accept={ATTACH_ACCEPT} className="hidden" onChange={(e) => { pickFile(e.target.files?.[0] || null); if (fileRef.current) fileRef.current.value = ""; }} />
           <button type="button" onClick={() => fileRef.current?.click()} aria-label="Anexar arquivo" className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40 shrink-0">
