@@ -29,6 +29,8 @@ const schema = z.object({
   contact_name: z.string().max(80).optional(),
   mode: z.enum(["reply", "followup"]).default("reply"),
   followup_number: z.number().int().min(1).max(3).optional(),
+  /** Só nesta tela de teste: roda o mesmo agente com outro modelo, para comparar. Não muda o agente. */
+  model_override: z.enum(["gpt-6-luna", "gpt-5.6-luna"]).optional(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -55,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       conversationId: "teste",
       contactPhone: b.phone || "+550000000000",
       contactName: b.contact_name ?? null,
-      agent,
+      agent: b.model_override ? { ...agent, model: b.model_override } : agent,
       behavior: resolveBehavior(agent.behavior),
       history,
       profile: (b.profile ?? {}) as never,
