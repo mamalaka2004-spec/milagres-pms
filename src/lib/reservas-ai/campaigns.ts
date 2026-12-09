@@ -168,9 +168,9 @@ Responda só com JSON: {"oportunidade": true|false, "motivo": "1 frase", "temper
 
 Quando NÃO há oportunidade (oportunidade=false, mensagem e lembrete vazios): a conversa mostra que a pessoa já reservou para esse período, é fornecedor, prestador, proprietário, síndico, portaria ou parceiro, pediu para não receber mensagens, desistiu, reclamou de algo sério que não foi resolvido, ou a conversa não tem nada a ver com hospedagem. Hóspede antigo sem conversa registrada: há oportunidade, a não ser que o nome pareça de empresa ou anotação.
 
-A mensagem (quando há oportunidade) tem 3 partes, em até 4 frases curtas e 420 caracteres:
-1. Lembrança curta e humana: da estadia (casa e mês, nunca o ano) ou do que a pessoa perguntou na conversa. Diga "aqui é a Mila, da Milagres Hospedagens" (ou o equivalente no idioma).
-2. A notícia real e o motivo para agir agora, só com fatos que vierem abaixo: datas livres "por enquanto" (só as da agenda) e, se vier o fato de urgência, quantas casas já fecharam para a virada. Se a casa da pessoa está sem datas, cite no máximo duas outras com datas livres. Réveillon: se vier o bônus de Réveillon, pode citá-lo em poucas palavras.
+A mensagem (quando há oportunidade) tem 3 partes, em no máximo 3 frases e 330 caracteres, leve de ler no celular:
+1. Comece com "Oi, <primeiro nome>!" (ou o equivalente no idioma), diga "aqui é a Mila, da Milagres Hospedagens" e faça uma lembrança curta e humana da estadia (casa e mês, nunca o ano) ou do que a pessoa perguntou.
+2. UM fato forte, sem empilhar: para quem passou a virada com a gente ou perguntou do Réveillon, a virada (a casa livre "por enquanto", quantas já fecharam e, se couber, o bônus em poucas palavras); para os demais, as datas livres "por enquanto" da casa dela no período (ou de no máximo duas outras, se a dela estiver cheia). Só fatos que vierem abaixo.
 3. Termine com UMA pergunta-gatilho de esforço zero, oferecendo mandar algo por ali mesmo: as fotos, o vídeo tour, as datas livres ou o link da casa (varie). Ex.: "Quer que eu te mande umas fotos e o vídeo da casa por aqui?". Não diga que alguém vai ligar ou chamar.
 
 O lembrete (enviado 2 dias depois, só se a pessoa não responder, junto com uma foto da casa principal): 1 ou 2 frases, até 220 caracteres, leve e sem cobrança. Diga que está deixando uma foto da casa para matar a saudade (ou para conhecer) e que é só responder se quiser ver o vídeo ou as datas. Sem "última chance", sem repetir a primeira mensagem.
@@ -179,7 +179,7 @@ Regras:
 - Nunca fale preço, valor, desconto, cupom, promoção ou "condição especial". Não invente urgência, eventos ou novidades. Não diga que é assistente virtual, IA ou robô.
 - Idioma: siga a linha de idioma que vier. Mensagem e lembrete no mesmo idioma; em "idioma" devolva o código usado.
 - Escreva como gente: sem travessão (— ou –), sem "Claro!", "Com certeza!", "Ótima notícia", "Não perca", "Lembramos com carinho". Nunca use a palavra "campanha". Siga o jeito de abrir sugerido, com suas palavras, para as mensagens não saírem todas iguais. Sem links. No máximo 1 emoji em cada.
-- Fale "o Duplex 116", "a Cobertura Mar Bella", "a Casa Tamoná 07" (sem o que vem entre parênteses).
+- Fale "o Duplex 116" (masculino), "a Cobertura Mar Bella", "a Casa Tamoná 07", "a Villa Green" (sem o que vem entre parênteses). Não liste todas as casas livres.
 Slugs válidos: cobertura-mar-bella, cobertura-rota-206, duplex-kanui-116, villa-green, tamona-18, tamona-07, cotinguiba-08.`;
 
 async function llmJson(system: string, user: string, maxTokens = 900): Promise<any> {
