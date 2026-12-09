@@ -66,6 +66,11 @@ async function llmJson(system: string, user: string, maxTokens = 1200): Promise<
 }
 
 const dateBR = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
+/** A estadia inclui a noite de 31/12? */
+const reveillon = (ci: string, co: string) => {
+  const y = Number(ci.slice(0, 4));
+  return [y, y + 1].some((yy) => ci <= `${yy}-12-31` && co > `${yy}-12-31`);
+};
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 const ANALYZE_PROMPT = `Você analisa conversas antigas do WhatsApp de Reservas da Milagres Hospedagens (7 hospedagens por temporada em São Miguel dos Milagres e Porto de Pedras, Alagoas) para descobrir oportunidades de reengajar quem pediu informação e não fechou.
@@ -83,7 +88,10 @@ Regras:
 - Tom caloroso, natural e breve (até 3 frases, no máximo 350 caracteres), como alguém da equipe. Comece com "Oi, <nome>!" se souber o nome, senão "Oi!". Pode se apresentar como "aqui é a Mila, da Milagres Hospedagens".
 - Retome o interesse dela com um detalhe concreto da conversa (casa, datas, grupo) e faça uma pergunta simples que convide a responder.
 - Use a situação da agenda que vier: se as datas ainda estão livres, diga que ainda estão livres "por enquanto"; se ocuparam, ofereça as alternativas; se as datas já passaram, pergunte se pensa em outra data.
-- Nunca fale preço, desconto, condição ou promoção que não esteja na conversa. Réveillon: "pacote especial", sem valor. Não pressione, não invente urgência.
+- Nunca fale preço, desconto, condição ou promoção que não esteja na conversa. Não pressione, não invente urgência.
+- Você não reserva nem confirma nada: termine oferecendo que a equipe dê sequência ou tire dúvidas (ex.: "Quer que a equipe te passe os próximos passos?").
+- Alternativas: cite no máximo duas, cada uma com o nome da hospedagem e as datas exatamente como vieram na agenda. Não junte datas de hospedagens diferentes. Se uma alternativa estiver marcada "(Réveillon)", diga que é período de Réveillon, com pacote especial que a equipe consulta, sem valor.
+- Não repita em detalhe as datas antigas que não servem mais.
 - Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.`;
 
 /** Lê a conversa e cria/atualiza o item de reengajamento. */
@@ -140,9 +148,9 @@ export async function analyzeConversation(convId: string): Promise<{ status: str
           .slice(0, 4)
           .map((i) =>
             i.status === "livre"
-              ? `${i.nome}: livre de ${dateBR(base.checkin!)} a ${dateBR(base.checkout!)}`
+              ? `${i.nome}: livre de ${dateBR(base.checkin!)} a ${dateBR(base.checkout!)}${reveillon(base.checkin!, base.checkout!) ? " (Réveillon)" : ""}`
               : i.status === "ocupado"
-                ? `${i.nome}: ocupada nessas datas${i.alternativas?.length ? ` (livre em ${i.alternativas.slice(0, 2).map((x) => `${dateBR(x.checkin)} a ${dateBR(x.checkout)}`).join(" ou ")})` : ""}`
+                ? `${i.nome}: ocupada nessas datas${i.alternativas?.length ? ` (livre em ${i.alternativas.slice(0, 2).map((x) => `${dateBR(x.checkin)} a ${dateBR(x.checkout)}${reveillon(x.checkin, x.checkout) ? " (Réveillon)" : ""}`).join(" ou ")})` : ""}`
                 : `${i.nome}: a equipe confirma a agenda`
           )
           .join("; ");
