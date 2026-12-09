@@ -6,6 +6,7 @@ import { logActivity } from "@/lib/audit/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiError, apiForbidden, apiNotFound, apiServerError, apiSuccess, apiUnauthorized } from "@/lib/api/response";
 import { analyzeConversation, nextSendSlot } from "@/lib/reservas-ai/reengage";
+import { regenerateCampaignItem } from "@/lib/reservas-ai/campaigns";
 
 /**
  * Ações da equipe num item de reengajamento. Só "approve" agenda envio — e é a única
@@ -36,7 +37,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (!["sugerido", "pulado", "erro"].includes(item.status)) return apiError("Este item não pode ser aprovado agora", 409);
       const mensagem = a.mensagem ?? item.mensagem;
       if (!mensagem) return apiError("Escreva a mensagem antes de aprovar", 400);
-      const { data: conv } = await db.from("whatsapp_conversations").select("last_message_at").eq("id", item.conversation_id).maybeSingle();
+      const { data: conv } = item.conversation_id
+        ? await db.from("whatsapp_conversations").select("last_message_at").eq("id", item.conversation_id).maybeSingle()
+        : { data: null };
       const when = await nextSendSlot(user.company_id);
       await db
         .from("reengage_items")
@@ -53,13 +56,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       await db.from("reengage_items").update({ status: "sugerido", scheduled_for: null, approved_by: null, approved_at: null, updated_at: now }).eq("id", id);
     } else {
       if (["agendado", "enviando", "enviado"].includes(item.status)) return apiError("Já está na fila ou foi enviado", 409);
-      await analyzeConversation(item.conversation_id);
+      if (item.campaign_id) await regenerateCampaignItem(item.id);
+      else await analyzeConversation(item.conversation_id);
     }
-    await logActivity({ user, action: `reengage.${a.action}`, entityType: "conversation", entityId: item.conversation_id, details: { item: id } });
+    await logActivity({ user, action: `reengage.${a.action}`, entityType: "conversation", entityId: item.conversation_id ?? item.id, details: { item: id, campaign: item.campaign_id ?? undefined } });
     const { data: fresh } = await db
       .from("reengage_items")
-      .select("*, conv:whatsapp_conversations(id, contact_name, contact_phone, last_message_at, last_message_text)")
-      .eq("conversation_id", item.conversation_id)
+      .select("*, conv:whatsapp_conversations(id, contact_name, contact_phone, last_message_at, last_message_text), campaign:reengage_campaigns(id, nome)")
+      .eq("id", id)
       .maybeSingle();
     return apiSuccess(fresh);
   } catch (error) {

@@ -6,12 +6,17 @@ import { ptBR } from "date-fns/locale";
 import { CalendarClock, Check, Flame, Loader2, MessageSquare, RefreshCw, Send, ShieldCheck, Sparkles, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { api } from "@/lib/chat/utils";
+import { ReengageCampaigns } from "./reengage-campaigns";
 
 type Item = {
   id: string;
-  conversation_id: string;
+  conversation_id: string | null;
+  campaign_id: string | null;
+  campaign: { id: string; nome: string } | null;
+  fonte: string | null;
+  contact_phone: string | null;
   status: "sugerido" | "sem_oportunidade" | "aguardando" | "agendado" | "enviando" | "enviado" | "descartado" | "pulado" | "erro";
-  tipo: "retomar" | "retorno" | "venda";
+  tipo: "retomar" | "retorno" | "venda" | "campanha";
   triado_at: string | null;
   temperatura: "quente" | "morna" | "fria" | null;
   nome: string | null;
@@ -34,6 +39,7 @@ type Data = { rules: { dailyLimit: number; minGapMin: number; maxGapMin: number;
 
 const TABS = [
   { id: "sugerido", label: "Para revisar" },
+  { id: "campanhas", label: "Por período" },
   { id: "agendado", label: "Na fila" },
   { id: "enviado", label: "Enviadas" },
   { id: "venda", label: "Venda (aguardando)" },
@@ -56,6 +62,11 @@ const PROP: Record<string, string> = {
   "tamona-07": "Tamoná 07",
   "cotinguiba-08": "Cotinguiba 08",
 };
+const FONTE: Record<string, string> = {
+  hospede_reveillon: "Passou o Réveillon",
+  hospede_periodo: "Já se hospedou nessa época",
+  consulta: "Conversou sobre o período",
+};
 const br = (d: string | null) => (d ? d.split("-").reverse().slice(0, 2).join("/") : "");
 const ago = (d: string | null) => (d ? formatDistanceToNowStrict(new Date(d), { locale: ptBR, addSuffix: true }) : "");
 const at = (d: string | null) => (d ? format(new Date(d), "EEE dd/MM 'às' HH:mm", { locale: ptBR }) : "");
@@ -67,6 +78,8 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
   const [err, setErr] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState<{ done: number; left: number } | null>(null);
   const [triaging, setTriaging] = useState<{ done: number; left: number } | null>(null);
+  // Filtro por campanha nas listas ("" = todas, "none" = reengajamento normal).
+  const [camp, setCamp] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -124,17 +137,24 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
   const untriaged = items.filter((i) => i.status === "sem_oportunidade" && !i.triado_at).length;
   const byTab = useMemo(() => {
     const order = { quente: 0, morna: 1, fria: 2 } as Record<string, number>;
-    const f = (s: Item["status"][]) => items.filter((i) => s.includes(i.status));
+    const f = (s: Item["status"][]) =>
+      items.filter((i) => s.includes(i.status) && (!camp || (camp === "none" ? !i.campaign_id : i.campaign_id === camp)));
     return {
       sugerido: f(["sugerido", "pulado", "erro"]).sort((a, b) => (order[a.temperatura ?? "fria"] ?? 3) - (order[b.temperatura ?? "fria"] ?? 3) || (b.conv?.last_message_at ?? "").localeCompare(a.conv?.last_message_at ?? "")),
       agendado: f(["agendado", "enviando"]).sort((a, b) => (a.scheduled_for ?? "").localeCompare(b.scheduled_for ?? "")),
       enviado: f(["enviado"]).sort((a, b) => (b.sent_at ?? "").localeCompare(a.sent_at ?? "")),
       venda: f(["aguardando"]),
       outros: f(["descartado", "sem_oportunidade"]),
+      campanhas: [] as Item[],
     };
+  }, [items, camp]);
+  const campaignsInItems = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const i of items) if (i.campaign) m.set(i.campaign.id, i.campaign.nome);
+    return [...m.entries()];
   }, [items]);
   const replied = byTab.enviado.filter((i) => i.replied_at).length;
-  const count = (t: Tab) => (t === "followups" ? data?.followups.length ?? 0 : byTab[t].length);
+  const count = (t: Tab) => (t === "followups" ? data?.followups.length ?? 0 : t === "campanhas" ? campaignsInItems.length : byTab[t].length);
 
   const act = async (id: string, body: Record<string, unknown>) => {
     try {
@@ -199,6 +219,18 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
         ))}
       </div>
 
+      {tab !== "campanhas" && tab !== "followups" && campaignsInItems.length > 0 && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-gray-500">Mostrar:</span>
+          <select value={camp} onChange={(e) => setCamp(e.target.value)} className="rounded-lg border border-gray-200 px-2 py-1 text-xs">
+            <option value="">Tudo</option>
+            <option value="none">Só reengajamento de conversas</option>
+            {campaignsInItems.map(([id, nome]) => (
+              <option key={id} value={id}>Campanha: {nome}</option>
+            ))}
+          </select>
+        </div>
+      )}
       {tab === "outros" && (untriaged > 0 || triaging) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-100">
           <span>A Mila pode reler estas conversas para achar quem ficou sem vaga (volta a ser oportunidade), quem quer comprar um imóvel (fica guardado para Vendas) e quem já se hospedou (mensagem de &ldquo;volte para Milagres&rdquo;). Nada é enviado.</span>
@@ -208,7 +240,15 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
           </button>
         </div>
       )}
-      {tab === "followups" ? (
+      {tab === "campanhas" ? (
+        <ReengageCampaigns
+          onChanged={load}
+          onReview={(id) => {
+            setCamp(id);
+            setTab("sugerido");
+          }}
+        />
+      ) : tab === "followups" ? (
         <FollowupList list={data?.followups ?? []} onOpen={onOpenConversation} onCancel={cancelFollowup} />
       ) : byTab[tab].length === 0 ? (
         <div className="py-10 text-center text-sm text-gray-400">
@@ -243,7 +283,7 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
     await onAct(i.id, body);
     setBusy(null);
   };
-  const name = i.nome || i.conv?.contact_name || i.conv?.contact_phone || "Contato";
+  const name = i.nome || i.conv?.contact_name || i.conv?.contact_phone || i.contact_phone || "Contato";
   const editable = ["sugerido", "pulado", "erro", "agendado"].includes(i.status);
   const changed = msg.trim() !== (i.mensagem ?? "").trim();
   const t = i.temperatura ? TEMP[i.temperatura] : null;
@@ -257,16 +297,21 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
             {t && <span className={cn("inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1", t.cls)}>{i.temperatura === "quente" && <Flame size={10} />}{t.label}</span>}
             {i.tipo === "retorno" && <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-100">Volte para Milagres</span>}
             {i.tipo === "venda" && <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-100">Quer comprar</span>}
+            {i.campaign && <span className="rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 ring-1 ring-brand-500/20">{i.campaign.nome}</span>}
+            {i.fonte && <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">{FONTE[i.fonte] ?? i.fonte}</span>}
             {i.status === "pulado" && <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">Pulada: {i.error}</span>}
             {i.status === "erro" && <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700">Erro: {i.error}</span>}
           </div>
           <div className="text-[11px] text-gray-500">
-            {i.conv?.contact_phone} · última conversa {ago(i.conv?.last_message_at ?? null)}
+            {i.conv?.contact_phone ?? i.contact_phone}
+            {i.conv?.last_message_at ? ` · última conversa ${ago(i.conv.last_message_at)}` : i.campaign_id ? " · sem conversa no PMS (a conversa é criada no envio)" : ""}
           </div>
         </div>
-        <button onClick={() => onOpen(i.conversation_id)} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-brand-700 hover:bg-brand-50">
-          <MessageSquare size={12} /> Abrir conversa
-        </button>
+        {i.conversation_id && (
+          <button onClick={() => onOpen(i.conversation_id!)} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-brand-700 hover:bg-brand-50">
+            <MessageSquare size={12} /> Abrir conversa
+          </button>
+        )}
       </div>
 
       {i.interesse && <p className="text-xs text-gray-700">{i.interesse}</p>}
@@ -277,7 +322,7 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
           <span key={s} className="rounded-full bg-brand-500/10 px-2 py-0.5 text-brand-700">{PROP[s] ?? s}</span>
         ))}
       </div>
-      {i.motivo && <p className="text-[11px] text-gray-500"><b className="font-semibold text-gray-600">{i.status === "sem_oportunidade" ? "Sem oportunidade:" : i.tipo === "venda" ? "Interesse:" : i.tipo === "retorno" ? "Histórico:" : "Por que parou:"}</b> {i.motivo}</p>}
+      {i.motivo && <p className="text-[11px] text-gray-500"><b className="font-semibold text-gray-600">{i.status === "sem_oportunidade" ? "Sem oportunidade:" : i.tipo === "venda" ? "Interesse:" : i.tipo === "retorno" ? "Histórico:" : i.tipo === "campanha" ? "Por que chamar:" : "Por que parou:"}</b> {i.motivo}</p>}
       {i.agenda && i.status !== "sem_oportunidade" && <p className="text-[11px] text-gray-500"><b className="font-semibold text-gray-600">Agenda hoje:</b> {i.agenda}</p>}
 
       {!["sem_oportunidade", "aguardando"].includes(i.status) && (

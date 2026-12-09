@@ -2,7 +2,7 @@
 import { requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiForbidden, apiServerError, apiSuccess, apiUnauthorized } from "@/lib/api/response";
-import { analyzeConversation, REENGAGE_RULES } from "@/lib/reservas-ai/reengage";
+import { analyzeConversation, REENGAGE_RULES, saveConversationItem } from "@/lib/reservas-ai/reengage";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -22,10 +22,7 @@ export async function POST() {
     for (const [i, r] of results.entries()) {
       if (r.status === "rejected") {
         console.error("[reengage] análise falhou", ids[i], r.reason);
-        await db.from("reengage_items").upsert(
-          { company_id: user.company_id, conversation_id: ids[i], status: "erro", error: String(r.reason).slice(0, 300), analyzed_at: new Date().toISOString() },
-          { onConflict: "conversation_id" }
-        );
+        await saveConversationItem(ids[i], { company_id: user.company_id, status: "erro", error: String(r.reason).slice(0, 300), analyzed_at: new Date().toISOString() });
       }
     }
     const { data: left } = await db.rpc("reengage_candidates", { p_company: user.company_id, p_days: REENGAGE_RULES.periodDays, p_limit: 1000 });

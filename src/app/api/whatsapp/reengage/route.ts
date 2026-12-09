@@ -15,10 +15,10 @@ export async function GET() {
     const [{ data: items }, { data: cands }, { data: fus }] = await Promise.all([
       db
         .from("reengage_items")
-        .select("*, conv:whatsapp_conversations(id, contact_name, contact_phone, last_message_at, last_message_text)")
+        .select("*, conv:whatsapp_conversations(id, contact_name, contact_phone, last_message_at, last_message_text), campaign:reengage_campaigns(id, nome)")
         .eq("company_id", user.company_id)
         .order("analyzed_at", { ascending: false })
-        .limit(400),
+        .limit(1000),
       db.rpc("reengage_candidates", { p_company: user.company_id, p_days: REENGAGE_RULES.periodDays, p_limit: 1000 }),
       db
         .from("whatsapp_conversations")

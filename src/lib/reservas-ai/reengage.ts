@@ -74,6 +74,15 @@ const reveillon = (ci: string, co: string) => {
 };
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
+/**
+ * Grava o item de reengajamento normal da conversa (um por conversa; itens de campanha ficam à parte).
+ */
+export async function saveConversationItem(convId: string, payload: Record<string, unknown>) {
+  const { data: cur } = await (db().from("reengage_items") as any).select("id").eq("conversation_id", convId).is("campaign_id", null).maybeSingle();
+  if (cur?.id) return (db().from("reengage_items") as any).update(payload).eq("id", cur.id);
+  return (db().from("reengage_items") as any).insert({ ...payload, conversation_id: convId });
+}
+
 const ANALYZE_PROMPT = `Você analisa conversas antigas do WhatsApp de Reservas da Milagres Hospedagens (7 hospedagens por temporada em São Miguel dos Milagres e Porto de Pedras, Alagoas) para descobrir oportunidades de reengajar quem pediu informação e não fechou.
 Responda só com JSON:
 {"oportunidade": true|false, "motivo_sem_oportunidade": "...", "temperatura": "quente"|"morna"|"fria", "nome": "primeiro nome ou null", "interesse": "1 frase do que a pessoa queria", "imoveis": ["slugs"], "checkin": "YYYY-MM-DD ou null", "checkout": "YYYY-MM-DD ou null", "hospedes": número ou null, "motivo": "1 frase: por que a conversa parou"}
@@ -142,10 +151,7 @@ export async function analyzeConversation(convId: string, opts: { force?: boolea
   };
 
   if (a.oportunidade !== true && !opts.force) {
-    await (db().from("reengage_items") as any).upsert(
-      { ...base, status: "sem_oportunidade", motivo: typeof a.motivo_sem_oportunidade === "string" ? a.motivo_sem_oportunidade.slice(0, 300) : null, mensagem: null },
-      { onConflict: "conversation_id" }
-    );
+    await saveConversationItem(conv.id, { ...base, status: "sem_oportunidade", motivo: typeof a.motivo_sem_oportunidade === "string" ? a.motivo_sem_oportunidade.slice(0, 300) : null, mensagem: null });
     return { status: "sem_oportunidade" };
   }
 
@@ -187,10 +193,7 @@ export async function analyzeConversation(convId: string, opts: { force?: boolea
     800
   );
   const mensagem = typeof w.mensagem === "string" ? w.mensagem.trim().slice(0, 600) : "";
-  await (db().from("reengage_items") as any).upsert(
-    { ...base, tipo: "retomar", status: mensagem ? "sugerido" : "erro", motivo: typeof a.motivo === "string" ? a.motivo.slice(0, 300) : null, agenda, mensagem: mensagem || null, error: mensagem ? null : "sem mensagem" },
-    { onConflict: "conversation_id" }
-  );
+  await saveConversationItem(conv.id, { ...base, tipo: "retomar", status: mensagem ? "sugerido" : "erro", motivo: typeof a.motivo === "string" ? a.motivo.slice(0, 300) : null, agenda, mensagem: mensagem || null, error: mensagem ? null : "sem mensagem" });
   return { status: mensagem ? "sugerido" : "erro" };
 }
 
@@ -342,9 +345,15 @@ export async function sendDueReengage(): Promise<string | null> {
     return `pulado: ${why}`;
   };
 
+  // Item de campanha para um contato que ainda não tem conversa no PMS: cria a conversa agora.
+  let convId: string | null = item.conversation_id;
+  if (!convId && item.contact_phone) {
+    convId = await ensureConversation(item.company_id, item.contact_phone, item.nome, item.contact_id);
+    if (convId) await (db().from("reengage_items") as any).update({ conversation_id: convId }).eq("id", id);
+  }
   const { data: conv } = await (db().from("whatsapp_conversations") as any)
     .select("id, company_id, line_id, contact_phone, last_message_at, ai_profile, site_code")
-    .eq("id", item.conversation_id)
+    .eq("id", convId)
     .maybeSingle();
   if (!conv) return skip("conversa não encontrada");
   if (item.conv_last_at && conv.last_message_at && new Date(conv.last_message_at).getTime() > new Date(item.conv_last_at).getTime() + 1000)
@@ -395,6 +404,30 @@ export async function sendDueReengage(): Promise<string | null> {
     .eq("id", conv.id);
   await (db().from("reengage_items") as any).update({ status: "enviado", sent_at: now, message_id: row.id, error: null, updated_at: now }).eq("id", id);
   return "enviado";
+}
+
+/** Conversa do contato no WhatsApp de Reservas (cria se ainda não existir). */
+async function ensureConversation(companyId: string, phone: string, name: string | null, contactId: string | null): Promise<string | null> {
+  const { data: line } = await (db().from("whatsapp_lines") as any)
+    .select("id")
+    .eq("company_id", companyId)
+    .eq("purpose", "booking")
+    .eq("is_active", true)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (!line) return null;
+  const find = async () => {
+    const { data } = await (db().from("whatsapp_conversations") as any).select("id").eq("line_id", line.id).eq("contact_phone", phone).maybeSingle();
+    return (data?.id as string | undefined) ?? null;
+  };
+  const found = await find();
+  if (found) return found;
+  const { data: created } = await (db().from("whatsapp_conversations") as any)
+    .insert({ company_id: companyId, line_id: line.id, contact_phone: phone, contact_name: name, contact_id: contactId, status: "open", ai_active: true })
+    .select("id")
+    .maybeSingle();
+  return (created?.id as string | undefined) ?? (await find());
 }
 
 /** Marca respostas a mensagens de reengajamento (para a aba e as métricas). */
