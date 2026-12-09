@@ -36,6 +36,7 @@ type Session = {
   lead_email: string | null;
   nudge_seen?: boolean | null;
   chat_opened?: boolean | null;
+  wa_code?: string | null;
 };
 type Message = { id: number; session_id: string; created_at: string; role: "user" | "assistant" | "event"; content: string; page: string | null; meta: Record<string, unknown> | null };
 
@@ -87,6 +88,17 @@ export function MilaShell() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const days = PERIODS.find((p) => p.id === period)!.days;
+
+  // /mila?s=<id> abre direto uma conversa (ex.: vindo do Chat Reservas).
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("s");
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) {
+      setPeriod("90");
+      setFilter("visits");
+      setSelectedId(id);
+      setMobileThread(true);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     const { data, error: err } = await db
@@ -392,6 +404,24 @@ function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any };
     scroll.current?.scrollTo({ top: scroll.current.scrollHeight });
   }, [msgs.length]);
 
+  // Conversa da mesma pessoa no WhatsApp de Reservas (veio de lá pelo link, ou foi para lá com o código).
+  const [wa, setWa] = useState<{ id: string; from: boolean } | null>(null);
+  useEffect(() => {
+    let off = false;
+    setWa(null);
+    (async () => {
+      if (s.wa_code) {
+        const { data } = await db.from("whatsapp_conversations").select("id").eq("site_code", s.wa_code).limit(1);
+        if (!off && data?.[0]) return setWa({ id: data[0].id, from: true });
+      }
+      const { data } = await db.from("whatsapp_conversations").select("id").eq("ai_profile->>site_sessao", s.id).limit(1);
+      if (!off && data?.[0]) setWa({ id: data[0].id, from: false });
+    })();
+    return () => {
+      off = true;
+    };
+  }, [db, s.id, s.wa_code]);
+
   return (
     <>
       <header className="space-y-2 border-b border-gray-100 p-3">
@@ -416,6 +446,11 @@ function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any };
           {s.lead_email && (
             <a href={`mailto:${s.lead_email}`} className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-2 py-1 font-medium text-brand-700 hover:bg-brand-500/20">
               <Mail size={11} /> {s.lead_email}
+            </a>
+          )}
+          {wa && (
+            <a href={`/conversations?c=${wa.id}`} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 font-medium text-emerald-700 hover:bg-emerald-100">
+              <Phone size={11} /> {wa.from ? "Veio do WhatsApp · abrir conversa" : "Continuou no WhatsApp · abrir conversa"}
             </a>
           )}
           <Info icon={<Tag size={11} />}>

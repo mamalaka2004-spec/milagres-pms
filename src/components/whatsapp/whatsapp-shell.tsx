@@ -12,6 +12,7 @@ import { ChatComposer } from "@/components/chat/chat-composer";
 import { MediaContent } from "@/components/chat/media-content";
 import { ContactPanel } from "@/components/whatsapp/contact-panel";
 import { AiBanner, AiControl, type AiConvFields } from "@/components/whatsapp/ai-control";
+import { SiteVisitLink } from "@/components/whatsapp/site-visit-link";
 import { FunnelBoard } from "@/components/funnel/funnel-board";
 import { api, formatTime } from "@/lib/chat/utils";
 import { Avatar } from "@/components/chat/avatar";
@@ -35,6 +36,12 @@ export function WhatsappShell() {
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"conversas" | "funil">("conversas");
   const [focusConvId, setFocusConvId] = useState<string | null>(null);
+
+  // /conversations?c=<id> abre direto uma conversa (ex.: vindo do Chat do Site).
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("c");
+    if (c && /^[0-9a-f-]{36}$/i.test(c)) setFocusConvId(c);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -415,6 +422,7 @@ function ConversationView({ conversationId, onConversationChange, onBackMobile, 
             {conversation.guest_id && <span className="text-brand-600 shrink-0">· hóspede</span>}
           </div>
         </div>
+        <SiteVisitLink conv={conversation as unknown as { id: string; site_code?: string | null; ai_profile?: Record<string, unknown> | null }} />
         <AiControl conv={conversation as unknown as AiConvFields} onChanged={() => { refresh(); onConversationChange(); }} />
         <button onClick={() => patchConv({ pinned: !conversation.pinned })} title={conversation.pinned ? "Desafixar" : "Fixar"} aria-label={conversation.pinned ? "Desafixar" : "Fixar"} className="p-2 rounded-lg text-gray-400 hover:bg-gray-100 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40">
           {conversation.pinned ? <PinOff size={16} /> : <Pin size={16} />}

@@ -26,6 +26,7 @@ import { sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
 import { inHours, nextInWindow, resolveBehavior, type Behavior } from "./behavior";
 import { balloons, runAgent, summarize, transcribePending, DEFAULT_MODEL, type HistMsg } from "./runtime";
 import type { Profile } from "./tools";
+import { ensureSiteCode, hasSiteLink, siteActivity, touchSiteCode } from "./bridge";
 
 const db = () => createAdminClient();
 const iso = (d: Date) => d.toISOString();
@@ -243,6 +244,8 @@ export async function processReply(convId: string): Promise<string> {
   const model = agent.model && agent.model !== "gpt-4o" ? agent.model : DEFAULT_MODEL;
   const summary = await ensureSummary(conv, recent, total, behavior, model);
 
+  const siteCode = await ensureSiteCode(conv);
+  const site = await siteActivity(siteCode);
   const out = await runAgent({
     companyId: conv.company_id,
     conversationId: conv.id,
@@ -251,10 +254,12 @@ export async function processReply(convId: string): Promise<string> {
     agent,
     behavior,
     history: recent,
-    profile: conv.ai_profile ?? {},
+    profile: { ...(conv.ai_profile ?? {}), ...(site && !conv.ai_profile?.site_sessao ? { site_sessao: site.sessionId } : {}) },
     summary,
     resumed: !!conv.ai_profile?.retomada_em,
     mode: "reply",
+    siteCode,
+    siteActivity: site?.text,
   });
 
   // Alguém da equipe respondeu enquanto a IA pensava? Não envia.
@@ -264,6 +269,7 @@ export async function processReply(convId: string): Promise<string> {
   const profile: Profile = { ...out.profile };
   delete profile.retomada_em;
   if (out.text) await sendBalloons(conv, line, balloons(out.text), { auto_reply: true, model: out.model, tokens_used: out.tokens, agent_id: agent.id });
+  if (out.text && hasSiteLink(out.text)) await touchSiteCode(conv.id);
 
   if (out.handoff) {
     await applyHandoff(conv, behavior, profile, out.handoff);
@@ -310,6 +316,8 @@ export async function processFollowup(convId: string): Promise<string> {
     summary: conv.ai_summary,
     mode: "followup",
     followupNumber: n,
+    siteCode: conv.site_code,
+    siteActivity: (await siteActivity(conv.site_code))?.text,
   });
   if (!out.text) {
     await (db().from("whatsapp_conversations") as any).update({ ai_followup_count: behavior.followup.max }).eq("id", conv.id);
@@ -318,6 +326,7 @@ export async function processFollowup(convId: string): Promise<string> {
   const { data: fresh } = await (db().from("whatsapp_conversations") as any).select("ai_active, ai_last_human_at").eq("id", conv.id).maybeSingle();
   if (!fresh?.ai_active || (fresh.ai_last_human_at && fresh.ai_last_human_at > last.created_at)) return "a equipe assumiu";
   await sendBalloons(conv, line, [out.text], { auto_reply: true, followup: n, model: out.model, agent_id: agent.id });
+  if (hasSiteLink(out.text)) await touchSiteCode(conv.id);
   const next =
     n < behavior.followup.max
       ? iso(nextInWindow(addH(behavior.followup.second_after_hours), behavior.followup.window_start, behavior.followup.window_end))

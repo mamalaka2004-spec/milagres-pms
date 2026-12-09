@@ -9,6 +9,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { getOpenAI } from "@/lib/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { siteKnowledge } from "./knowledge";
+import { withSiteCode } from "./bridge";
 import { nowLabel, todayISO, type Behavior } from "./behavior";
 import { FOLLOWUP_INSTRUCTIONS, RESERVAS_PROMPT } from "./prompt";
 import { runTool, TOOL_DEFS, type HandoffReason, type Profile, type ToolCtx } from "./tools";
@@ -49,6 +50,10 @@ export interface RunInput {
   mode: "reply" | "followup";
   followupNumber?: number;
   dryRun?: boolean;
+  /** Código da conversa para os links do site (ponte WhatsApp ⇄ site). */
+  siteCode?: string | null;
+  /** O que a pessoa fez no site depois de abrir um link da Mila. */
+  siteActivity?: string | null;
 }
 
 export interface RunOutput {
@@ -148,6 +153,10 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
       "Você está VOLTANDO ao atendimento depois de uma pausa em que a equipe conversou com a pessoa. Leia o histórico, não repita nem contradiga o que a equipe disse e não reabra assuntos já resolvidos."
     );
   if (input.summary) ctxLines.push(`Resumo das mensagens mais antigas desta conversa: ${input.summary}`);
+  if (input.siteActivity)
+    ctxLines.push(
+      `Depois de abrir um link que você mandou, a pessoa esteve no site e conversou com a Mila de lá (você mesma, no site). Use isso para continuar sem repetir perguntas; pode dizer com naturalidade que viu a conversa do site, mas nunca fale de cliques, rastreamento ou códigos.\n${input.siteActivity}`
+    );
 
   const messages: ChatCompletionMessageParam[] = [
     { role: "system", content: persona },
@@ -228,7 +237,7 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
   }
 
   if (!text && ctx.handoff) text = "Já passei para a equipe, que te responde por aqui em breve.";
-  return { text: toWhatsApp(text), handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
+  return { text: withSiteCode(toWhatsApp(text), input.siteCode), handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
 }
 
 /** Transcreve áudios recebidos (guarda em metadata.transcript para não repetir). */
