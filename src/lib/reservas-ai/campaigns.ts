@@ -156,7 +156,7 @@ export async function campaignAgenda(c: Pick<Campaign, "alvo_inicio" | "alvo_fim
   return out;
 }
 
-const CAMPAIGN_PROMPT = `Você escreve mensagens de WhatsApp de uma campanha da Milagres Hospedagens (7 hospedagens por temporada em São Miguel dos Milagres e Porto de Pedras, Alagoas, na Rota Ecológica dos Milagres). A equipe revisa e aprova antes de qualquer envio.
+const CAMPAIGN_PROMPT = `Você escreve mensagens de WhatsApp para chamar de volta hóspedes e contatos da Milagres Hospedagens (7 hospedagens por temporada em São Miguel dos Milagres e Porto de Pedras, Alagoas, na Rota Ecológica dos Milagres). A equipe revisa e aprova antes de qualquer envio.
 Responda só com JSON: {"oportunidade": true|false, "motivo": "1 frase", "temperatura": "quente"|"morna"|"fria", "imoveis": ["slugs"], "mensagem": "..."}
 
 Quando NÃO há oportunidade (oportunidade=false, mensagem vazia): a conversa mostra que a pessoa já reservou para esse período, é fornecedor, prestador, proprietário, síndico, portaria ou parceiro, pediu para não receber mensagens, desistiu, reclamou de algo sério que não foi resolvido, ou a conversa não tem nada a ver com hospedagem. Hóspede antigo sem conversa registrada: há oportunidade, a não ser que o nome pareça de empresa ou anotação.
@@ -168,7 +168,8 @@ A mensagem (quando há oportunidade):
 - Use a agenda: fale de datas livres só se a agenda mostrar, dizendo que estão livres "por enquanto". Se a casa da pessoa está sem datas, cite no máximo duas outras com datas livres, pelo nome. Réveillon: se a virada está livre em alguma casa, diga que ainda tem casa livre para a virada e que o Réveillon tem pacote especial (sem valor).
 - Termine com uma pergunta simples que convide a responder (ex.: "Pensando em voltar em janeiro?"). Não diga que alguém vai ligar ou chamar.
 - Nunca fale preço, desconto, cupom ou condição. Não invente urgência, eventos ou novidades. Não diga que é assistente virtual, IA ou robô.
-- Escreva como gente: sem travessão (— ou –), sem "Claro!", "Com certeza!", "Ótima notícia", "Não perca". Sem links. No máximo 1 emoji.
+- Escreva como gente: sem travessão (— ou –), sem "Claro!", "Com certeza!", "Ótima notícia", "Não perca", "Lembramos com carinho". Nunca use a palavra "campanha". Siga o jeito de abrir sugerido, com suas palavras, para as mensagens não saírem todas iguais. Sem links. No máximo 1 emoji.
+- Fale "o Duplex 116", "a Cobertura Mar Bella", "a Casa Tamoná 07" (sem o que vem entre parênteses).
 Slugs válidos: cobertura-mar-bella, cobertura-rota-206, duplex-kanui-116, villa-green, tamona-18, tamona-07, cotinguiba-08.`;
 
 async function llmJson(system: string, user: string, maxTokens = 900): Promise<any> {
@@ -210,6 +211,15 @@ async function transcriptOf(convId: string) {
     .join("\n");
 }
 
+/** Jeitos de abrir, sorteados por pessoa: as mensagens não saem todas iguais (e parecem menos disparo). */
+const ABERTURAS = [
+  "Comece pela lembrança da estadia (ou da conversa) de um jeito leve, como quem passou por aquilo junto.",
+  "Comece contando uma novidade simples da agenda (o que ainda está livre) e depois ligue com a estadia dela.",
+  "Comece com uma pergunta curta e simpática sobre a vontade de voltar para Milagres, e depois conte o que está livre.",
+  "Comece agradecendo de forma simples por ter escolhido a Milagres, sem exagero, e siga para o convite.",
+  "Comece direto pelo nome e pelo motivo do contato, em tom de conversa de amigo, sem cerimônia.",
+];
+
 const FONTE: Record<string, string> = {
   hospede_reveillon: "Passou o Réveillon com a gente",
   hospede_periodo: "Já se hospedou com a gente nessa época",
@@ -231,6 +241,7 @@ async function writeFor(c: Campaign, cand: Cand) {
       `Hoje: ${today}.`,
       `Campanha: ${c.nome}. Período que queremos preencher: ${br(c.alvo_inicio)} a ${br(c.alvo_fim)}${c.reveillon ? " (inclui o Réveillon)" : ""}.`,
       `Contato: ${nome ?? "sem nome"}. Público: ${FONTE[cand.fonte] ?? cand.fonte}.`,
+      `Jeito de abrir: ${ABERTURAS[Math.floor(Math.random() * ABERTURAS.length)]}`,
       stay ? `Estadia registrada: ${stay.texto}` : "",
       `Agenda das hospedagens no período (consultada agora):\n${agenda.text}`,
       transcript ? `Conversa no WhatsApp (mais recente por último):\n${transcript.split("\n").slice(-25).join("\n")}` : "Sem conversa registrada no WhatsApp do PMS.",
