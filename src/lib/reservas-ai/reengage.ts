@@ -94,13 +94,12 @@ Regras:
 - Não repita em detalhe as datas antigas que não servem mais.
 - Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.`;
 
-/** Lê a conversa e cria/atualiza o item de reengajamento. */
-export async function analyzeConversation(convId: string): Promise<{ status: string }> {
+async function loadTranscript(convId: string) {
   const { data: conv } = await (db().from("whatsapp_conversations") as any)
     .select("id, company_id, contact_name, contact_phone, last_message_at")
     .eq("id", convId)
     .maybeSingle();
-  if (!conv) return { status: "erro" };
+  if (!conv) return null;
   const { data: rows } = await (db().from("whatsapp_messages") as any)
     .select("direction, sender, text, message_type, file_name, metadata, created_at")
     .eq("conversation_id", convId)
@@ -111,6 +110,18 @@ export async function analyzeConversation(convId: string): Promise<{ status: str
   const transcript = hist
     .map((m) => `[${when(m.created_at)}] ${m.direction === "inbound" ? "Contato" : m.sender === "ai" ? "Mila" : m.sender === "system" ? "Nota" : "Equipe"}: ${describe(m).slice(0, 400)}`)
     .join("\n");
+  return { conv, transcript };
+}
+
+/**
+ * Lê a conversa e cria/atualiza o item de reengajamento.
+ * force: trata como oportunidade mesmo que a leitura diga que não (usado na triagem,
+ * para quem ficou sem vaga na época e ninguém ofereceu outra data).
+ */
+export async function analyzeConversation(convId: string, opts: { force?: boolean } = {}): Promise<{ status: string }> {
+  const loaded = await loadTranscript(convId);
+  if (!loaded) return { status: "erro" };
+  const { conv, transcript } = loaded;
 
   const today = todayISO();
   const a = await llmJson(ANALYZE_PROMPT, `Hoje: ${today}. Nome no WhatsApp: ${conv.contact_name ?? "?"}\n\nConversa:\n${transcript}`);
@@ -129,7 +140,7 @@ export async function analyzeConversation(convId: string): Promise<{ status: str
     updated_at: iso(new Date()),
   };
 
-  if (a.oportunidade !== true) {
+  if (a.oportunidade !== true && !opts.force) {
     await (db().from("reengage_items") as any).upsert(
       { ...base, status: "sem_oportunidade", motivo: typeof a.motivo_sem_oportunidade === "string" ? a.motivo_sem_oportunidade.slice(0, 300) : null, mensagem: null },
       { onConflict: "conversation_id" }
@@ -176,10 +187,88 @@ export async function analyzeConversation(convId: string): Promise<{ status: str
   );
   const mensagem = typeof w.mensagem === "string" ? w.mensagem.trim().slice(0, 600) : "";
   await (db().from("reengage_items") as any).upsert(
-    { ...base, status: mensagem ? "sugerido" : "erro", motivo: typeof a.motivo === "string" ? a.motivo.slice(0, 300) : null, agenda, mensagem: mensagem || null, error: mensagem ? null : "sem mensagem" },
+    { ...base, tipo: "retomar", status: mensagem ? "sugerido" : "erro", motivo: typeof a.motivo === "string" ? a.motivo.slice(0, 300) : null, agenda, mensagem: mensagem || null, error: mensagem ? null : "sem mensagem" },
     { onConflict: "conversation_id" }
   );
   return { status: mensagem ? "sugerido" : "erro" };
+}
+
+const TRIAGE_PROMPT = `Você revisa conversas do WhatsApp de Reservas da Milagres Hospedagens que ficaram de fora do reengajamento, para achar outro tipo de oportunidade.
+Responda só com JSON: {"grupo": "sem_vaga"|"venda"|"retorno"|"nenhum", "motivo": "1 frase", "nome": "primeiro nome ou null", "imovel": "slug ou null", "fim_estadia": "YYYY-MM-DD ou null", "teve_problema": true|false}
+- sem_vaga: pediu hospedagem, a equipe disse que não tinha vaga (ou as datas passaram) e ninguém ofereceu outra data; a pessoa não reservou em outro lugar nem desistiu.
+- venda: perguntou sobre COMPRAR um imóvel (valor de venda, interesse em adquirir), mesmo que tenha sido hóspede.
+- retorno: já se hospedou com a Milagres e a estadia terminou; não está hospedada agora.
+- nenhum: fornecedor, prestador, portaria, síndico, proprietário, administração, parceria, empresa (operadora, energia etc.), hóspede hospedado agora, quem pediu para não ser contatado, quem desistiu ou reservou em outro lugar, ou nada a ver com hospedagem.
+- Se couber em venda e retorno, escolha venda.
+- teve_problema: houve reclamação ou problema sério na estadia (limpeza, manutenção, fechadura, cobrança) que não terminou bem resolvido.
+- Slugs válidos: cobertura-mar-bella, cobertura-rota-206, duplex-kanui-116, villa-green, tamona-18, tamona-07, cotinguiba-08. Nunca copie dados sensíveis.`;
+
+const RETURN_PROMPT = `Você escreve UMA mensagem curta de WhatsApp para alguém que já se hospedou com a Milagres Hospedagens (Rota Ecológica dos Milagres, Alagoas), convidando a voltar. A equipe revisa antes de enviar.
+Responda só com JSON: {"mensagem": "..."}
+Regras:
+- Até 3 frases, no máximo 300 caracteres, caloroso e natural. "Oi, <nome>!" se souber o nome, senão "Oi!". Pode dizer "aqui é a Mila, da Milagres Hospedagens".
+- Agradeça por terem ficado com a gente (cite a hospedagem se souber) e convide para voltar, perguntando se já pensam numa próxima viagem ou em datas.
+- Nunca fale preço, desconto, cupom ou condição especial. Não invente datas, eventos ou novidades. Não pressione.
+- Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.`;
+
+/**
+ * Triagem das conversas marcadas "sem oportunidade": separa quem ficou sem vaga
+ * (vira oportunidade de retomar), leads de venda (guardados até a página de vendas) e
+ * quem já se hospedou (mensagem de "volte para Milagres"). Nada é enviado.
+ */
+export async function triageItem(itemId: string): Promise<string> {
+  const { data: item } = await (db().from("reengage_items") as any).select("*").eq("id", itemId).maybeSingle();
+  if (!item || item.status !== "sem_oportunidade") return "ignorado";
+  const loaded = await loadTranscript(item.conversation_id);
+  if (!loaded) return "erro";
+  const today = todayISO();
+  const t = await llmJson(TRIAGE_PROMPT, `Hoje: ${today}. Nome no WhatsApp: ${loaded.conv.contact_name ?? "?"}\n\nConversa:\n${loaded.transcript}`);
+  const now = iso(new Date());
+  const mark = (patch: Record<string, unknown>) =>
+    (db().from("reengage_items") as any).update({ ...patch, triado_at: now, updated_at: now }).eq("id", itemId);
+  const motivo = typeof t.motivo === "string" ? t.motivo.slice(0, 300) : null;
+  const nome = typeof t.nome === "string" ? t.nome.slice(0, 40) : item.nome;
+  const imovel = typeof t.imovel === "string" && t.imovel in PROPS ? t.imovel : null;
+
+  if (t.grupo === "sem_vaga") {
+    await mark({});
+    await analyzeConversation(item.conversation_id, { force: true });
+    return "retomar";
+  }
+  if (t.grupo === "venda") {
+    await mark({ tipo: "venda", status: "aguardando", motivo, nome, imoveis: imovel ? [imovel] : item.imoveis, mensagem: null });
+    return "venda";
+  }
+  if (t.grupo === "retorno") {
+    // Só quem saiu há 15 dias ou mais e não teve problema na estadia.
+    const fim = isDate(t.fim_estadia) ? t.fim_estadia : null;
+    const ref = fim ?? (loaded.conv.last_message_at ? todayISO(new Date(loaded.conv.last_message_at)) : today);
+    const dias = (new Date(`${today}T12:00:00-03:00`).getTime() - new Date(`${ref}T12:00:00-03:00`).getTime()) / 86_400_000;
+    if (t.teve_problema === true) {
+      await mark({ tipo: "retorno", motivo: `Já se hospedou, mas teve problema na estadia: ${motivo ?? ""}`.slice(0, 300) });
+      return "retorno com problema";
+    }
+    if (dias < 15) {
+      await mark({ tipo: "retorno", motivo: `Já se hospedou e saiu há menos de 15 dias: ${motivo ?? ""}`.slice(0, 300) });
+      return "retorno recente";
+    }
+    const w = await llmJson(
+      RETURN_PROMPT,
+      [`Nome: ${nome ?? "desconhecido"}.`, imovel ? `Hospedagem: ${PROPS[imovel]}.` : "", `Resumo: ${motivo ?? "-"}.`, `Últimas mensagens:\n${loaded.transcript.split("\n").slice(-10).join("\n")}`]
+        .filter(Boolean)
+        .join("\n"),
+      600
+    );
+    const mensagem = typeof w.mensagem === "string" ? w.mensagem.trim().slice(0, 500) : "";
+    await mark({
+      tipo: "retorno", status: mensagem ? "sugerido" : "sem_oportunidade", motivo, nome, imoveis: imovel ? [imovel] : item.imoveis,
+      temperatura: "morna", agenda: null, checkin: null, checkout: null, mensagem: mensagem || null,
+      conv_last_at: loaded.conv.last_message_at,
+    });
+    return mensagem ? "retorno" : "erro";
+  }
+  await mark({ motivo: motivo ?? item.motivo });
+  return "nenhum";
 }
 
 /** Próximo horário de envio: janela 9h–19h, 3 a 8 min depois do último, até 20 por dia. */

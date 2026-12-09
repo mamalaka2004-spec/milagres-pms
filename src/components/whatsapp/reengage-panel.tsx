@@ -10,7 +10,9 @@ import { api } from "@/lib/chat/utils";
 type Item = {
   id: string;
   conversation_id: string;
-  status: "sugerido" | "sem_oportunidade" | "agendado" | "enviando" | "enviado" | "descartado" | "pulado" | "erro";
+  status: "sugerido" | "sem_oportunidade" | "aguardando" | "agendado" | "enviando" | "enviado" | "descartado" | "pulado" | "erro";
+  tipo: "retomar" | "retorno" | "venda";
+  triado_at: string | null;
   temperatura: "quente" | "morna" | "fria" | null;
   nome: string | null;
   interesse: string | null;
@@ -34,6 +36,7 @@ const TABS = [
   { id: "sugerido", label: "Para revisar" },
   { id: "agendado", label: "Na fila" },
   { id: "enviado", label: "Enviadas" },
+  { id: "venda", label: "Venda (aguardando)" },
   { id: "followups", label: "Follow-ups" },
   { id: "outros", label: "Descartadas e sem oportunidade" },
 ] as const;
@@ -63,6 +66,7 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
   const [tab, setTab] = useState<Tab>("sugerido");
   const [err, setErr] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState<{ done: number; left: number } | null>(null);
+  const [triaging, setTriaging] = useState<{ done: number; left: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -97,7 +101,27 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
     }
   };
 
+  const triage = async () => {
+    let done = 0;
+    setTriaging({ done, left: untriaged });
+    try {
+      for (let i = 0; i < 40; i++) {
+        const r = await api<{ done: number; remaining: number }>("/api/whatsapp/reengage/triage", { method: "POST" });
+        done += r.done;
+        setTriaging({ done, left: r.remaining });
+        await load();
+        if (!r.remaining || !r.done) break;
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Falha na revisão");
+    } finally {
+      setTriaging(null);
+      load();
+    }
+  };
+
   const items = data?.items ?? [];
+  const untriaged = items.filter((i) => i.status === "sem_oportunidade" && !i.triado_at).length;
   const byTab = useMemo(() => {
     const order = { quente: 0, morna: 1, fria: 2 } as Record<string, number>;
     const f = (s: Item["status"][]) => items.filter((i) => s.includes(i.status));
@@ -105,6 +129,7 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
       sugerido: f(["sugerido", "pulado", "erro"]).sort((a, b) => (order[a.temperatura ?? "fria"] ?? 3) - (order[b.temperatura ?? "fria"] ?? 3) || (b.conv?.last_message_at ?? "").localeCompare(a.conv?.last_message_at ?? "")),
       agendado: f(["agendado", "enviando"]).sort((a, b) => (a.scheduled_for ?? "").localeCompare(b.scheduled_for ?? "")),
       enviado: f(["enviado"]).sort((a, b) => (b.sent_at ?? "").localeCompare(a.sent_at ?? "")),
+      venda: f(["aguardando"]),
       outros: f(["descartado", "sem_oportunidade"]),
     };
   }, [items]);
@@ -174,11 +199,20 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
         ))}
       </div>
 
+      {tab === "outros" && (untriaged > 0 || triaging) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-100">
+          <span>A Mila pode reler estas conversas para achar quem ficou sem vaga (volta a ser oportunidade), quem quer comprar um imóvel (fica guardado para Vendas) e quem já se hospedou (mensagem de &ldquo;volte para Milagres&rdquo;). Nada é enviado.</span>
+          <button onClick={triage} disabled={!!triaging} className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 font-semibold text-white disabled:opacity-60">
+            {triaging ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+            {triaging ? `Revisando… ${triaging.done} feitas, ${triaging.left} na fila` : `Revisar ${untriaged} conversas`}
+          </button>
+        </div>
+      )}
       {tab === "followups" ? (
         <FollowupList list={data?.followups ?? []} onOpen={onOpenConversation} onCancel={cancelFollowup} />
       ) : byTab[tab].length === 0 ? (
         <div className="py-10 text-center text-sm text-gray-400">
-          {tab === "sugerido" ? (data?.remaining ? "Clique em Analisar para a Mila montar as sugestões." : "Nada para revisar agora.") : "Nada por aqui."}
+          {tab === "sugerido" ? (data?.remaining ? "Clique em Analisar para a Mila montar as sugestões." : "Nada para revisar agora.") : tab === "venda" ? "Quem perguntou sobre comprar um imóvel aparece aqui, guardado para a abordagem de Vendas." : "Nada por aqui."}
         </div>
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
@@ -221,6 +255,8 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-sm font-semibold text-gray-900">{name}</span>
             {t && <span className={cn("inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1", t.cls)}>{i.temperatura === "quente" && <Flame size={10} />}{t.label}</span>}
+            {i.tipo === "retorno" && <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-100">Volte para Milagres</span>}
+            {i.tipo === "venda" && <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-100">Quer comprar</span>}
             {i.status === "pulado" && <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">Pulada: {i.error}</span>}
             {i.status === "erro" && <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700">Erro: {i.error}</span>}
           </div>
@@ -241,10 +277,10 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
           <span key={s} className="rounded-full bg-brand-500/10 px-2 py-0.5 text-brand-700">{PROP[s] ?? s}</span>
         ))}
       </div>
-      {i.motivo && <p className="text-[11px] text-gray-500"><b className="font-semibold text-gray-600">{i.status === "sem_oportunidade" ? "Sem oportunidade:" : "Por que parou:"}</b> {i.motivo}</p>}
+      {i.motivo && <p className="text-[11px] text-gray-500"><b className="font-semibold text-gray-600">{i.status === "sem_oportunidade" ? "Sem oportunidade:" : i.tipo === "venda" ? "Interesse:" : i.tipo === "retorno" ? "Histórico:" : "Por que parou:"}</b> {i.motivo}</p>}
       {i.agenda && i.status !== "sem_oportunidade" && <p className="text-[11px] text-gray-500"><b className="font-semibold text-gray-600">Agenda hoje:</b> {i.agenda}</p>}
 
-      {i.status !== "sem_oportunidade" && (
+      {!["sem_oportunidade", "aguardando"].includes(i.status) && (
         editable ? (
           <textarea
             value={msg}

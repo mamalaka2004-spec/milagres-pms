@@ -37,3 +37,13 @@ create index if not exists reengage_items_company_idx on reengage_items (company
 
 -- Acesso só pelas rotas do servidor (service role).
 alter table reengage_items enable row level security;
+
+-- 047: tipos de reengajamento (retomar conversa, "volte para Milagres" para quem já se
+-- hospedou, e leads de venda guardados até a página de vendas) e o status "aguardando".
+alter table reengage_items add column if not exists tipo text not null default 'retomar';
+alter table reengage_items drop constraint if exists reengage_items_tipo_check;
+alter table reengage_items add constraint reengage_items_tipo_check check (tipo in ('retomar', 'retorno', 'venda'));
+alter table reengage_items drop constraint if exists reengage_items_status_check;
+alter table reengage_items add constraint reengage_items_status_check
+  check (status in ('sugerido', 'sem_oportunidade', 'aguardando', 'agendado', 'enviando', 'enviado', 'descartado', 'pulado', 'erro'));
+alter table reengage_items add column if not exists triado_at timestamptz;
