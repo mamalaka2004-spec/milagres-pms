@@ -14,6 +14,12 @@ import { nowLabel, todayISO, type Behavior } from "./behavior";
 import { FOLLOWUP_INSTRUCTIONS, RESERVAS_PROMPT } from "./prompt";
 import { runTool, TOOL_DEFS, type HandoffReason, type Profile, type ToolCtx } from "./tools";
 
+/** "Bom dia" / "Boa tarde" / "Boa noite" pelo horário de Alagoas. */
+function greeting(now = new Date()) {
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Maceio", hour: "2-digit", hour12: false }).format(now)) % 24;
+  return h >= 5 && h < 12 ? "Bom dia" : h >= 12 && h < 18 ? "Boa tarde" : "Boa noite";
+}
+
 export const DEFAULT_MODEL = process.env.RESERVAS_AI_MODEL || "gpt-5.6-luna";
 const isReasoning = (m: string) => /^(gpt-5|gpt-6|o\d)/.test(m);
 
@@ -146,6 +152,7 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
   const base = await siteKnowledge();
   const persona = input.agent.system_prompt?.trim() || RESERVAS_PROMPT;
   const ctxLines = [
+    `Cumprimento certo agora, se for cumprimentar: "${greeting()}" (mesmo que a pessoa tenha usado outro).`,
     `Agora: ${nowLabel()} (horário de Alagoas). Hoje é ${todayISO()} (ano-mês-dia). Datas sem ano são SEMPRE a próxima ocorrência a partir de hoje, mesmo que a conversa tenha falado de outro ano antes (ex.: em dezembro, "29/12 a 02/01" é o Réveillon deste ano). Na dúvida, confirme o ano com a pessoa.`,
     input.contactName ? `Nome no WhatsApp: ${input.contactName} (confirme o nome se não tiver certeza).` : "Nome ainda não informado.",
     `Perfil já registrado: ${JSON.stringify(input.profile ?? {})}`,
