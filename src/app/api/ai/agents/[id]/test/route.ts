@@ -63,7 +63,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       followupNumber: b.followup_number,
       dryRun: true,
     });
-    return apiSuccess(out);
+    // Na tela de teste, as fotos aparecem como linhas antes do texto (nada é enviado).
+    const fotos = (out.media ?? []).map((m) => `📷 [foto] ${m.caption.replace(/\n/g, " · ")}`).join("\n");
+    return apiSuccess(fotos ? { ...out, text: `${fotos}\n\n${out.text}` } : out);
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") return apiUnauthorized();
     if (error instanceof Error && error.message === "Forbidden") return apiForbidden();

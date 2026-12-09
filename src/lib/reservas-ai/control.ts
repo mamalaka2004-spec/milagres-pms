@@ -22,7 +22,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveAgentForLine } from "@/lib/db/queries/ai-agents";
 import { createNotification } from "@/lib/notifications/create";
-import { sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
+import { sendMedia, sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
 import { inHours, nextInWindow, resolveBehavior, type Behavior } from "./behavior";
 import { balloons, runAgent, summarize, transcribePending, DEFAULT_MODEL, type HistMsg } from "./runtime";
 import type { Profile } from "./tools";
@@ -196,6 +196,27 @@ async function sendBalloons(conv: any, line: any, parts: string[], meta: Record<
     .eq("id", conv.id);
 }
 
+/** Fotos das hospedagens (ferramenta enviar_fotos), uma a uma, antes do texto. */
+async function sendPhotos(conv: any, line: any, media: { url: string; caption: string }[], meta: Record<string, unknown>) {
+  for (const m of media.slice(0, 6)) {
+    const { data: row } = await (db().from("whatsapp_messages") as any)
+      .insert({
+        conversation_id: conv.id, direction: "outbound", sender: "ai", text: m.caption, message_type: "image",
+        media_url: m.url, media_mime_type: "image/jpeg", status: "pending", metadata: meta,
+      })
+      .select("id")
+      .single();
+    try {
+      const r = await sendMedia(conv.contact_phone, m.url, "image/jpeg", m.caption, "foto.jpg", line.provider_instance || undefined, line.provider_token || undefined);
+      await (db().from("whatsapp_messages") as any).update({ status: "sent", external_id: r.external_id ?? null }).eq("id", row.id);
+    } catch (e) {
+      console.error("[reservas-ai] foto falhou", e);
+      await (db().from("whatsapp_messages") as any).update({ status: "failed", metadata: { ...meta, error: String(e).slice(0, 300) } }).eq("id", row.id);
+    }
+    await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1200));
+  }
+}
+
 /** "Digitando…" proporcional ao tamanho (1,5 a 5 s). Best-effort. */
 async function typing(line: any, phone: string, text: string) {
   const ms = Math.min(5000, Math.max(1500, text.length * 35));
@@ -290,6 +311,7 @@ export async function processReply(convId: string): Promise<string> {
 
   const profile: Profile = { ...out.profile };
   delete profile.retomada_em;
+  if (out.media?.length) await sendPhotos(conv, line, out.media, { auto_reply: true, agent_id: agent.id });
   if (out.text) await sendBalloons(conv, line, balloons(out.text), { auto_reply: true, model: out.model, tokens_used: out.tokens, agent_id: agent.id });
   if (out.text && hasSiteLink(out.text)) await touchSiteCode(conv.id);
 

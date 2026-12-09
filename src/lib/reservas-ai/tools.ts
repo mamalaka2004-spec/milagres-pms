@@ -6,7 +6,7 @@
 // ===========================================================================
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getGuide, listGuides, resolveGuestByPhone, searchKb } from "@/lib/db/queries/guides";
-import { pageLink, siteAvailability } from "./knowledge";
+import { pageLink, SITE_URL, siteAvailability } from "./knowledge";
 import { todayISO } from "./behavior";
 
 export const HANDOFF_REASONS = ["valor", "reserva", "comprovante", "acesso", "problema", "reclamacao", "excecao", "pedido", "duvida", "outro"] as const;
@@ -28,6 +28,7 @@ export interface Profile {
   nao_contatar?: boolean;
   observacao?: string;
   site_sessao?: string;
+  fotos_enviadas?: string[];
   handoff?: { motivo: HandoffReason; resumo: string; em: string };
   retomada_em?: string;
 }
@@ -39,6 +40,8 @@ export interface ToolCtx {
   profile: Profile;
   /** Preenchido quando a IA chama transferir_para_equipe. */
   handoff?: { motivo: HandoffReason; resumo: string };
+  /** Fotos para enviar antes do texto (ferramenta enviar_fotos). */
+  media?: { url: string; caption: string }[];
   dryRun?: boolean;
 }
 
@@ -71,6 +74,32 @@ const consultarDisponibilidade: Handler = async (a) => {
       link: pageLink(i.slug),
       alternativas: i.alternativas,
     })),
+  };
+};
+
+const SLUGS = ["cobertura-mar-bella", "cobertura-rota-206", "duplex-kanui-116", "villa-green", "tamona-18", "tamona-07", "cotinguiba-08"];
+
+const enviarFotos: Handler = async (a, ctx) => {
+  const slug = String(a.imovel ?? "");
+  if (!SLUGS.includes(slug)) return { erro: "imóvel desconhecido; use um slug da lista" };
+  const ja = ctx.profile.fotos_enviadas ?? [];
+  if (ja.includes(slug)) return { aviso: "Você já mandou fotos desta hospedagem nesta conversa. Não reenvie; mande o link da página se a pessoa quiser ver mais." };
+  if ((ctx.media?.length ?? 0) >= 3) return { aviso: "Já há fotos nesta resposta. Mande as outras só se a pessoa pedir." };
+  const n = Math.min(3, Math.max(1, Number(a.quantidade) || 3));
+  const res = await fetch(`${SITE_URL}/api/agente/fotos?slug=${slug}&n=${n}`, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) return { erro: "não consegui pegar as fotos agora; mande o link da página" };
+  const d = (await res.json()) as { nome: string; fotos: { url: string; alt: string }[]; video: string; pagina: string };
+  ctx.media = [
+    ...(ctx.media ?? []),
+    ...d.fotos.map((f, i) => ({ url: f.url, caption: i === 0 ? `*${d.nome}*\n${f.alt}` : f.alt })),
+  ];
+  ctx.profile.fotos_enviadas = [...ja, slug];
+  return {
+    ok: true,
+    enviadas: d.fotos.length,
+    video_tour: d.video,
+    pagina: d.pagina,
+    aviso: "As fotos chegam antes da sua mensagem. No texto, comente em uma frase e mande o vídeo tour e a página (os links acima). Não descreva foto por foto.",
   };
 };
 
@@ -214,6 +243,7 @@ const transferirParaEquipe: Handler = async (a, ctx) => {
 const HANDLERS: Record<string, Handler> = {
   consultar_disponibilidade: consultarDisponibilidade,
   registrar_perfil: registrarPerfil,
+  enviar_fotos: enviarFotos,
   consultar_conversa_site: consultarConversaSite,
   minha_reserva: minhaReserva,
   guia_da_hospedagem: guiaDaHospedagem,
@@ -254,6 +284,15 @@ export const TOOL_DEFS = [
       imoveis: { type: "array", items: { type: "string" }, description: "Slugs (cobertura-mar-bella, cobertura-rota-206, duplex-kanui-116, villa-green, tamona-18, tamona-07, cotinguiba-08). Vazio = todas que comportam o grupo." },
     },
     ["checkin", "checkout"]
+  ),
+  fn(
+    "enviar_fotos",
+    "Envia 2 ou 3 fotos de uma hospedagem dentro da conversa, antes da sua mensagem, e devolve o link do vídeo tour e da página. Use quando a pessoa mostrar interesse numa hospedagem específica ou pedir fotos; uma vez por hospedagem.",
+    {
+      imovel: { type: "string", enum: ["cobertura-mar-bella", "cobertura-rota-206", "duplex-kanui-116", "villa-green", "tamona-18", "tamona-07", "cotinguiba-08"] },
+      quantidade: { type: "integer", description: "1 a 3 fotos (padrão 3)" },
+    },
+    ["imovel"]
   ),
   fn(
     "registrar_perfil",

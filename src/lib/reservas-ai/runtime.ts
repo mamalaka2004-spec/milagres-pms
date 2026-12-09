@@ -58,6 +58,8 @@ export interface RunInput {
 
 export interface RunOutput {
   text: string; // vazio = não enviar
+  /** Fotos para enviar antes do texto (ferramenta enviar_fotos). */
+  media?: { url: string; caption: string }[];
   skipped?: string;
   handoff?: { motivo: HandoffReason; resumo: string };
   profile: Profile;
@@ -237,7 +239,7 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
   }
 
   if (!text && ctx.handoff) text = "Já passei para a equipe, que te responde por aqui em breve.";
-  return { text: withSiteCode(toWhatsApp(text), input.siteCode), handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
+  return { text: withSiteCode(toWhatsApp(text), input.siteCode), media: ctx.media ?? [], handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
 }
 
 /** Transcreve áudios recebidos (guarda em metadata.transcript para não repetir). */
