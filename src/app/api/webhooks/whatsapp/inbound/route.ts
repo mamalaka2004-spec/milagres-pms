@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   appendMessage,
@@ -7,7 +7,7 @@ import {
 import { isOutsideBusinessHours } from "@/lib/whatsapp/auth";
 import { handleCampaignInbound } from "@/lib/campaigns/inbound";
 import { maybePauseOnHumanReply } from "@/lib/whatsapp/human-takeover";
-import { isAiEcho, pmsAgentForLine, registerHumanMessage, scheduleReply } from "@/lib/reservas-ai/control";
+import { isAiEcho, pmsAgentForLine, registerHumanMessage, runDueReplies, scheduleReply } from "@/lib/reservas-ai/control";
 import { createNotification } from "@/lib/notifications/create";
 import { rehostInboundMediaDetailed } from "@/lib/whatsapp/media";
 import { inboundWebhookSchema } from "@/lib/validations/whatsapp";
@@ -203,7 +203,14 @@ export async function POST(request: NextRequest) {
     // IA de Reservas do PMS: agenda a resposta (o worker ai-tick responde); o n8n não chama a ai-reply.
     if (pmsAi && !fromMe && !campaignOptOut && aiMasterEnabled && line.ai_enabled && conv.ai_active && conv.status === "open") {
       try {
-        await scheduleReply(conv, pmsAi.behavior);
+        const due = await scheduleReply(conv, pmsAi.behavior);
+        // Resposta em segundos (fora do horário da equipe): não espera o worker de 1 minuto.
+        if (due - Date.now() <= 20_000) {
+          after(async () => {
+            await new Promise((r) => setTimeout(r, Math.max(0, due - Date.now()) + 800));
+            await runDueReplies(2, 25_000);
+          });
+        }
       } catch (e) {
         console.error("[inbound] agendar resposta da IA falhou:", e);
       }

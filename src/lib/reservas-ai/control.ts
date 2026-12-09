@@ -55,6 +55,28 @@ export async function scheduleReply(conv: any, behavior: Behavior) {
   await (db().from("whatsapp_conversations") as any)
     .update({ ai_reply_due_at: new Date(due).toISOString(), ai_followup_due_at: null, ai_followup_count: 0 })
     .eq("id", conv.id);
+  return due;
+}
+
+/** Responde as conversas com resposta vencida (worker de 1 min e caminho rápido do webhook). */
+export async function runDueReplies(limit = 4, budgetMs = 40_000): Promise<Record<string, string>> {
+  const started = Date.now();
+  const log: Record<string, string> = {};
+  const { data: replies } = await (db() as any).rpc("ai_claim_due_replies", { p_limit: limit });
+  for (const id of (replies ?? []) as string[]) {
+    if (Date.now() - started > budgetMs) {
+      // Sem tempo: devolve para a próxima rodada.
+      await (db().from("whatsapp_conversations") as any).update({ ai_reply_due_at: new Date().toISOString() }).eq("id", id);
+      continue;
+    }
+    try {
+      log[id] = await processReply(id);
+    } catch (e) {
+      console.error("[ai] resposta falhou", id, e);
+      log[id] = `erro: ${e instanceof Error ? e.message : e}`;
+    }
+  }
+  return log;
 }
 
 /** Uma pessoa da equipe mandou mensagem (celular ou painel). */

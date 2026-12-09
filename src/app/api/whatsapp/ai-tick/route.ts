@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiError, apiServerError, apiSuccess } from "@/lib/api/response";
-import { processFollowup, processReply, resumeDue } from "@/lib/reservas-ai/control";
+import { processFollowup, resumeDue, runDueReplies } from "@/lib/reservas-ai/control";
 
 /**
  * Worker da IA de Reservas — chamado a cada minuto pelo pg_cron do Supabase
@@ -31,20 +31,7 @@ export async function POST(request: NextRequest) {
     const log: Record<string, string> = {};
     const resumed = await resumeDue();
 
-    const { data: replies } = await (db as any).rpc("ai_claim_due_replies", { p_limit: 4 });
-    for (const id of (replies ?? []) as string[]) {
-      if (Date.now() - started > 40_000) {
-        // Sem tempo: devolve para o próximo minuto.
-        await (db.from("whatsapp_conversations") as any).update({ ai_reply_due_at: new Date().toISOString() }).eq("id", id);
-        continue;
-      }
-      try {
-        log[id] = await processReply(id);
-      } catch (e) {
-        console.error("[ai-tick] resposta falhou", id, e);
-        log[id] = `erro: ${e instanceof Error ? e.message : e}`;
-      }
-    }
+    Object.assign(log, await runDueReplies(4, 40_000));
 
     if (Date.now() - started < 35_000) {
       const { data: fus } = await (db as any).rpc("ai_claim_due_followups", { p_limit: 2 });

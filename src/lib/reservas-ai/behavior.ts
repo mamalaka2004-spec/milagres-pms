@@ -25,10 +25,10 @@ export interface Behavior {
 const ALL_DAYS: DayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 export const DEFAULT_BEHAVIOR: Behavior = {
-  debounce_seconds: 20,
+  debounce_seconds: 10,
   human_priority: {
     enabled: true,
-    delay_minutes: 5,
+    delay_minutes: 3,
     hours: Object.fromEntries(ALL_DAYS.map((d) => [d, { open: "08:00", close: "20:00" }])) as Hours,
   },
   on_human_reply: { mode: "auto", resume_after_hours: 12 },
