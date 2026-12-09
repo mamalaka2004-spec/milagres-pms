@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiError, apiServerError, apiSuccess } from "@/lib/api/response";
 import { processFollowup, resumeDue, runDueReplies } from "@/lib/reservas-ai/control";
-import { sendDueReengage } from "@/lib/reservas-ai/reengage";
+import { sendDueReengage, sendDueReminder } from "@/lib/reservas-ai/reengage";
 
 /**
  * Worker da IA de Reservas — chamado a cada minuto pelo pg_cron do Supabase
@@ -50,6 +50,10 @@ export async function POST(request: NextRequest) {
       try {
         const r = await sendDueReengage();
         if (r) log.reengajar = r;
+        else {
+          const l = await sendDueReminder();
+          if (l) log.lembrete = l;
+        }
       } catch (e) {
         console.error("[ai-tick] reengajamento falhou", e);
       }

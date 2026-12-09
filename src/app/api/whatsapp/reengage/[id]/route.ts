@@ -13,8 +13,8 @@ import { regenerateCampaignItem } from "@/lib/reservas-ai/campaigns";
  * forma de uma mensagem de reengajamento sair.
  */
 const schema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("approve"), mensagem: z.string().trim().min(2).max(800).optional() }),
-  z.object({ action: z.literal("edit"), mensagem: z.string().trim().min(2).max(800) }),
+  z.object({ action: z.literal("approve"), mensagem: z.string().trim().min(2).max(800).optional(), lembrete: z.string().trim().max(500).optional() }),
+  z.object({ action: z.literal("edit"), mensagem: z.string().trim().min(2).max(800), lembrete: z.string().trim().max(500).optional() }),
   z.object({ action: z.literal("discard") }),
   z.object({ action: z.literal("unschedule") }),
   z.object({ action: z.literal("reanalyze") }),
@@ -43,11 +43,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const when = await nextSendSlot(user.company_id);
       await db
         .from("reengage_items")
-        .update({ status: "agendado", mensagem, approved_by: user.id, approved_at: now, scheduled_for: when.toISOString(), conv_last_at: conv?.last_message_at ?? null, error: null, updated_at: now })
+        .update({ status: "agendado", mensagem, ...(a.lembrete !== undefined && { lembrete: a.lembrete || null }), approved_by: user.id, approved_at: now, scheduled_for: when.toISOString(), conv_last_at: conv?.last_message_at ?? null, error: null, updated_at: now })
         .eq("id", id);
     } else if (a.action === "edit") {
       if (!["sugerido", "agendado", "pulado", "erro"].includes(item.status)) return apiError("Este item não pode ser editado agora", 409);
-      await db.from("reengage_items").update({ mensagem: a.mensagem, updated_at: now }).eq("id", id);
+      await db.from("reengage_items").update({ mensagem: a.mensagem, ...(a.lembrete !== undefined && { lembrete: a.lembrete || null }), updated_at: now }).eq("id", id);
     } else if (a.action === "discard") {
       if (["enviando", "enviado"].includes(item.status)) return apiError("Já foi enviado", 409);
       await db.from("reengage_items").update({ status: "descartado", scheduled_for: null, updated_at: now }).eq("id", id);

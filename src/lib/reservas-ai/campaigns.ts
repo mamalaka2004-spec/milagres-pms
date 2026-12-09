@@ -13,6 +13,10 @@ import { SITE_URL } from "./knowledge";
 import { DEFAULT_MODEL, describe, humanize, type HistMsg } from "./runtime";
 import { getOpenAI } from "@/lib/ai/client";
 import { PROPS } from "./reengage";
+import { langFromPhone, langHint } from "./language";
+
+/** Bônus de Réveillon aprovado pelo Marcelo (dez/2026). */
+export const REVEILLON_BONUS = "quem reservar a virada ganha o café da manhã do dia seguinte à chegada (o check-in é às 15h).";
 
 const db = () => createAdminClient();
 const iso = (d: Date) => d.toISOString();
@@ -105,7 +109,7 @@ function stayText(label: string | null, unit: string | null) {
 }
 
 /** Janelas livres (2+ noites) de cada hospedagem no período da campanha, pela agenda do site. */
-const agendaCache = new Map<string, { at: number; text: string; byHouse: Record<string, string> }>();
+const agendaCache = new Map<string, { at: number; text: string; byHouse: Record<string, string>; escassez: string }>();
 export async function campaignAgenda(c: Pick<Campaign, "alvo_inicio" | "alvo_fim" | "reveillon">) {
   const key = `${c.alvo_inicio}|${c.alvo_fim}`;
   const hit = agendaCache.get(key);
@@ -148,27 +152,33 @@ export async function campaignAgenda(c: Pick<Campaign, "alvo_inicio" | "alvo_fim
       }
     }),
   );
+  const fechadas = Object.values(byHouse).filter((t) => t.includes("virada (31/12) já está ocupada")).length;
+  const viradaLivres = Object.keys(byHouse).filter((s) => byHouse[s].includes("virada (31/12) ainda está livre"));
+  const escassez = c.reveillon && fechadas > 0 ? `Fato real para usar como urgência: ${fechadas} das ${Object.keys(PROPS).length} casas já estão fechadas para a virada; livres para a virada: ${viradaLivres.map((s) => PROPS[s].replace(/ \(.*\)$/, "")).join(", ") || "nenhuma"}.` : "";
   const text = Object.keys(PROPS)
     .map((s) => `- ${PROPS[s]}: ${byHouse[s]}`)
     .join("\n");
-  const out = { at: Date.now(), text, byHouse };
+  const out = { at: Date.now(), text, byHouse, escassez };
   agendaCache.set(key, out);
   return out;
 }
 
 const CAMPAIGN_PROMPT = `Você escreve mensagens de WhatsApp para chamar de volta hóspedes e contatos da Milagres Hospedagens (7 hospedagens por temporada em São Miguel dos Milagres e Porto de Pedras, Alagoas, na Rota Ecológica dos Milagres). A equipe revisa e aprova antes de qualquer envio.
-Responda só com JSON: {"oportunidade": true|false, "motivo": "1 frase", "temperatura": "quente"|"morna"|"fria", "imoveis": ["slugs"], "mensagem": "..."}
+Responda só com JSON: {"oportunidade": true|false, "motivo": "1 frase", "temperatura": "quente"|"morna"|"fria", "imoveis": ["slugs"], "idioma": "pt"|"es"|"en"|"...", "mensagem": "...", "lembrete": "..."}
 
-Quando NÃO há oportunidade (oportunidade=false, mensagem vazia): a conversa mostra que a pessoa já reservou para esse período, é fornecedor, prestador, proprietário, síndico, portaria ou parceiro, pediu para não receber mensagens, desistiu, reclamou de algo sério que não foi resolvido, ou a conversa não tem nada a ver com hospedagem. Hóspede antigo sem conversa registrada: há oportunidade, a não ser que o nome pareça de empresa ou anotação.
+Quando NÃO há oportunidade (oportunidade=false, mensagem e lembrete vazios): a conversa mostra que a pessoa já reservou para esse período, é fornecedor, prestador, proprietário, síndico, portaria ou parceiro, pediu para não receber mensagens, desistiu, reclamou de algo sério que não foi resolvido, ou a conversa não tem nada a ver com hospedagem. Hóspede antigo sem conversa registrada: há oportunidade, a não ser que o nome pareça de empresa ou anotação.
 
-A mensagem (quando há oportunidade):
-- Até 3 frases e 380 caracteres, calorosa e natural, como alguém da equipe. Comece com "Oi, <primeiro nome>!" (ou "Oi!" sem nome) e diga "aqui é a Mila, da Milagres Hospedagens".
-- Hóspede antigo: lembre com carinho que ficou com a gente (a casa e o mês, nunca o ano) e convide para voltar no período da campanha. Quem passou a virada com a gente: lembre da virada.
-- Quem só conversou: retome com um detalhe da conversa (o que queria, casa, grupo) e conte que o período da campanha ainda tem datas.
-- Use a agenda: fale de datas livres só se a agenda mostrar, dizendo que estão livres "por enquanto". Se a casa da pessoa está sem datas, cite no máximo duas outras com datas livres, pelo nome. Réveillon: se a virada está livre em alguma casa, diga que ainda tem casa livre para a virada e que o Réveillon tem pacote especial (sem valor).
-- Termine com uma pergunta simples que convide a responder (ex.: "Pensando em voltar em janeiro?"). Não diga que alguém vai ligar ou chamar.
-- Nunca fale preço, desconto, cupom ou condição. Não invente urgência, eventos ou novidades. Não diga que é assistente virtual, IA ou robô.
-- Escreva como gente: sem travessão (— ou –), sem "Claro!", "Com certeza!", "Ótima notícia", "Não perca", "Lembramos com carinho". Nunca use a palavra "campanha". Siga o jeito de abrir sugerido, com suas palavras, para as mensagens não saírem todas iguais. Sem links. No máximo 1 emoji.
+A mensagem (quando há oportunidade) tem 3 partes, em até 4 frases curtas e 420 caracteres:
+1. Lembrança curta e humana: da estadia (casa e mês, nunca o ano) ou do que a pessoa perguntou na conversa. Diga "aqui é a Mila, da Milagres Hospedagens" (ou o equivalente no idioma).
+2. A notícia real e o motivo para agir agora, só com fatos que vierem abaixo: datas livres "por enquanto" (só as da agenda) e, se vier o fato de urgência, quantas casas já fecharam para a virada. Se a casa da pessoa está sem datas, cite no máximo duas outras com datas livres. Réveillon: se vier o bônus de Réveillon, pode citá-lo em poucas palavras.
+3. Termine com UMA pergunta-gatilho de esforço zero, oferecendo mandar algo por ali mesmo: as fotos, o vídeo tour, as datas livres ou o link da casa (varie). Ex.: "Quer que eu te mande umas fotos e o vídeo da casa por aqui?". Não diga que alguém vai ligar ou chamar.
+
+O lembrete (enviado 2 dias depois, só se a pessoa não responder, junto com uma foto da casa principal): 1 ou 2 frases, até 220 caracteres, leve e sem cobrança. Diga que está deixando uma foto da casa para matar a saudade (ou para conhecer) e que é só responder se quiser ver o vídeo ou as datas. Sem "última chance", sem repetir a primeira mensagem.
+
+Regras:
+- Nunca fale preço, valor, desconto, cupom, promoção ou "condição especial". Não invente urgência, eventos ou novidades. Não diga que é assistente virtual, IA ou robô.
+- Idioma: siga a linha de idioma que vier. Mensagem e lembrete no mesmo idioma; em "idioma" devolva o código usado.
+- Escreva como gente: sem travessão (— ou –), sem "Claro!", "Com certeza!", "Ótima notícia", "Não perca", "Lembramos com carinho". Nunca use a palavra "campanha". Siga o jeito de abrir sugerido, com suas palavras, para as mensagens não saírem todas iguais. Sem links. No máximo 1 emoji em cada.
 - Fale "o Duplex 116", "a Cobertura Mar Bella", "a Casa Tamoná 07" (sem o que vem entre parênteses).
 Slugs válidos: cobertura-mar-bella, cobertura-rota-206, duplex-kanui-116, villa-green, tamona-18, tamona-07, cotinguiba-08.`;
 
@@ -244,24 +254,41 @@ async function writeFor(c: Campaign, cand: Cand) {
       `Jeito de abrir: ${ABERTURAS[Math.floor(Math.random() * ABERTURAS.length)]}`,
       stay ? `Estadia registrada: ${stay.texto}` : "",
       `Agenda das hospedagens no período (consultada agora):\n${agenda.text}`,
+      agenda.escassez,
+      c.reveillon ? `Bônus de Réveillon (real): ${REVEILLON_BONUS}` : "",
+      langHint(cand.phone),
       transcript ? `Conversa no WhatsApp (mais recente por último):\n${transcript.split("\n").slice(-25).join("\n")}` : "Sem conversa registrada no WhatsApp do PMS.",
     ]
       .filter(Boolean)
       .join("\n\n"),
   );
   const mensagem = typeof w.mensagem === "string" ? humanize(w.mensagem.trim()).slice(0, 600) : "";
+  const lembrete = typeof w.lembrete === "string" ? humanize(w.lembrete.trim()).slice(0, 400) : "";
   const imoveis = Array.isArray(w.imoveis) ? w.imoveis.filter((s: unknown) => typeof s === "string" && s in PROPS).slice(0, 4) : [];
   if (stay?.slug && !imoveis.includes(stay.slug)) imoveis.unshift(stay.slug);
   const op = w.oportunidade !== false && !!mensagem;
+  // Prioridade na fila: quem passou a virada > quem conversou sobre o período > hóspede do período;
+  // soma se a casa da pessoa (ou alguma) ainda tem a virada livre, se há conversa e o quão quente ela está.
+  const llmTemp = ["quente", "morna", "fria"].includes(w.temperatura) ? w.temperatura : "morna";
+  const houseFree = stay?.slug ? /virada \(31\/12\) ainda está livre/.test(agenda.byHouse[stay.slug] ?? "") : false;
+  const prioridade =
+    (cand.fonte === "hospede_reveillon" ? 50 : cand.fonte === "consulta" ? 30 : 10) +
+    (c.reveillon && houseFree ? 20 : 0) +
+    (cand.conversation_id ? 10 : 0) +
+    (llmTemp === "quente" ? 10 : llmTemp === "morna" ? 5 : 0);
+  const temperatura = prioridade >= 60 ? "quente" : prioridade >= 30 ? "morna" : "fria";
   return {
     nome,
     imoveis: imoveis.slice(0, 4),
-    temperatura: ["quente", "morna", "fria"].includes(w.temperatura) ? w.temperatura : cand.fonte === "consulta" ? "morna" : "morna",
+    temperatura,
+    prioridade: op ? prioridade : null,
     motivo: typeof w.motivo === "string" ? w.motivo.slice(0, 300) : null,
     interesse: stay?.texto.replace(/ \(o ano não está registrado.*\)\.?$/, ".") ?? (cand.fonte === "consulta" ? "Conversou no WhatsApp sobre o período da campanha." : null),
     agenda: stay?.slug ? `${PROPS[stay.slug]}: ${agenda.byHouse[stay.slug]}` : null,
     status: op ? "sugerido" : "sem_oportunidade",
     mensagem: op ? mensagem : null,
+    lembrete: op && lembrete ? lembrete : null,
+    idioma: typeof w.idioma === "string" && w.idioma.length <= 6 ? w.idioma : langFromPhone(cand.phone).code,
   };
 }
 
@@ -281,7 +308,7 @@ export async function generateCampaignBatch(campaignId: string, size = 6): Promi
     const fields =
       r.status === "fulfilled"
         ? r.value
-        : { nome: cand.nome, status: "erro", mensagem: null, motivo: null, interesse: null, agenda: null, imoveis: [], temperatura: "morna" };
+        : { nome: cand.nome, status: "erro", mensagem: null, lembrete: null, motivo: null, interesse: null, agenda: null, imoveis: [], temperatura: "morna", prioridade: null, idioma: null };
     await (db().from("reengage_items") as any).insert({
       company_id: c.company_id,
       campaign_id: c.id,

@@ -15,6 +15,9 @@ import { nextInWindow, todayISO, TZ } from "./behavior";
 import { siteAvailability } from "./knowledge";
 import { DEFAULT_MODEL, describe, humanize, type HistMsg } from "./runtime";
 import { ensureSiteCode, hasSiteLink, touchSiteCode, withSiteCode } from "./bridge";
+import { langHint } from "./language";
+import { sendMedia } from "@/lib/whatsapp/evolution";
+import { SITE_URL } from "./knowledge";
 
 const db = () => createAdminClient();
 const iso = (d: Date) => d.toISOString();
@@ -102,7 +105,8 @@ Regras:
 - Você não reserva nem confirma nada: termine oferecendo que a equipe dê sequência ou tire dúvidas (ex.: "Quer que a equipe te passe os próximos passos?").
 - Alternativas: cite no máximo duas, cada uma com o nome da hospedagem e as datas exatamente como vieram na agenda. Não junte datas de hospedagens diferentes. Se uma alternativa estiver marcada "(Réveillon)", diga que é período de Réveillon, com pacote especial que a equipe consulta, sem valor.
 - Não repita em detalhe as datas antigas que não servem mais.
-- Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.`;
+- Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.
+- Escreva no idioma da conversa (se a pessoa escreveu em espanhol ou inglês, responda nesse idioma). Sem travessão (— ou –).`;
 
 async function loadTranscript(convId: string) {
   const { data: conv } = await (db().from("whatsapp_conversations") as any)
@@ -180,6 +184,7 @@ export async function analyzeConversation(convId: string, opts: { force?: boolea
     WRITE_PROMPT,
     [
       `Hoje: ${today}.`,
+      langHint(conv.contact_phone),
       `Nome: ${base.nome ?? "desconhecido"}.`,
       `Interesse: ${base.interesse ?? "-"}.`,
       base.imoveis.length ? `Hospedagens: ${base.imoveis.map((s: string) => PROPS[s]).join(", ")}.` : "",
@@ -213,7 +218,8 @@ Regras:
 - Até 3 frases, no máximo 300 caracteres, caloroso e natural. "Oi, <nome>!" se souber o nome, senão "Oi!". Pode dizer "aqui é a Mila, da Milagres Hospedagens".
 - Agradeça por terem ficado com a gente (cite a hospedagem se souber) e convide para voltar, perguntando se já pensam numa próxima viagem ou em datas.
 - Nunca fale preço, desconto, cupom ou condição especial. Não invente datas, eventos ou novidades. Não pressione.
-- Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.`;
+- Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.
+- Escreva no idioma da conversa (se a pessoa escreveu em espanhol ou inglês, responda nesse idioma). Sem travessão (— ou –).`;
 
 /**
  * Triagem das conversas marcadas "sem oportunidade": separa quem ficou sem vaga
@@ -258,7 +264,7 @@ export async function triageItem(itemId: string): Promise<string> {
     }
     const w = await llmJson(
       RETURN_PROMPT,
-      [`Nome: ${nome ?? "desconhecido"}.`, imovel ? `Hospedagem: ${PROPS[imovel]}.` : "", `Resumo: ${motivo ?? "-"}.`, `Últimas mensagens:\n${loaded.transcript.split("\n").slice(-10).join("\n")}`]
+      [langHint(loaded.conv.contact_phone), `Nome: ${nome ?? "desconhecido"}.`, imovel ? `Hospedagem: ${PROPS[imovel]}.` : "", `Resumo: ${motivo ?? "-"}.`, `Últimas mensagens:\n${loaded.transcript.split("\n").slice(-10).join("\n")}`]
         .filter(Boolean)
         .join("\n"),
       600
@@ -428,6 +434,103 @@ async function ensureConversation(companyId: string, phone: string, name: string
     .select("id")
     .maybeSingle();
   return (created?.id as string | undefined) ?? (await find());
+}
+
+/**
+ * Lembrete único (2 dias depois, só se a pessoa não respondeu): uma foto da casa + o texto aprovado.
+ * Respeita a janela e o limite diário do reengajamento, e pula quem conversou depois do envio.
+ */
+export async function sendDueReminder(): Promise<string | null> {
+  const r = REENGAGE_RULES;
+  const now = new Date();
+  if (nextInWindow(now, r.windowStart, r.windowEnd).getTime() > now.getTime() + 60_000) return null;
+  const { data: due } = await (db().from("reengage_items") as any)
+    .select("id, company_id")
+    .eq("status", "enviado")
+    .not("lembrete", "is", null)
+    .is("lembrete_status", null)
+    .is("replied_at", null)
+    .lte("sent_at", iso(new Date(now.getTime() - 2 * 86_400_000)))
+    .order("sent_at", { ascending: true })
+    .limit(1);
+  const pick = due?.[0];
+  if (!pick) return null;
+  // Limite do dia e intervalo mínimo contam mensagens principais e lembretes juntos.
+  const dayStart = new Date(`${todayISO()}T00:00:00-03:00`);
+  const [{ count: main }, { count: rem }, { data: lastMain }, { data: lastRem }] = await Promise.all([
+    (db().from("reengage_items") as any).select("id", { count: "exact", head: true }).eq("company_id", pick.company_id).gte("sent_at", iso(dayStart)),
+    (db().from("reengage_items") as any).select("id", { count: "exact", head: true }).eq("company_id", pick.company_id).gte("lembrete_sent_at", iso(dayStart)),
+    (db().from("reengage_items") as any).select("sent_at").eq("company_id", pick.company_id).not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(1),
+    (db().from("reengage_items") as any).select("lembrete_sent_at").eq("company_id", pick.company_id).not("lembrete_sent_at", "is", null).order("lembrete_sent_at", { ascending: false }).limit(1),
+  ]);
+  if ((main ?? 0) + (rem ?? 0) >= r.dailyLimit) return null;
+  const last = Math.max(new Date(lastMain?.[0]?.sent_at ?? 0).getTime(), new Date(lastRem?.[0]?.lembrete_sent_at ?? 0).getTime());
+  if (now.getTime() - last < r.minGapMin * 60_000) return null;
+  // Algo vai para a fila principal nos próximos minutos? Deixa a principal ir primeiro.
+  const { count: soon } = await (db().from("reengage_items") as any)
+    .select("id", { count: "exact", head: true })
+    .eq("status", "agendado")
+    .lte("scheduled_for", iso(new Date(now.getTime() + r.minGapMin * 60_000)));
+  if (soon) return null;
+
+  const { data: item } = await (db().from("reengage_items") as any)
+    .update({ lembrete_status: "enviado", lembrete_sent_at: iso(now), updated_at: iso(now) })
+    .eq("id", pick.id)
+    .is("lembrete_status", null)
+    .select("*")
+    .maybeSingle();
+  if (!item) return null;
+  const skip = async (why: string) => {
+    await (db().from("reengage_items") as any).update({ lembrete_status: "pulado", lembrete_sent_at: null, error: `lembrete: ${why}` }).eq("id", item.id);
+    return `lembrete pulado: ${why}`;
+  };
+  const { data: conv } = await (db().from("whatsapp_conversations") as any)
+    .select("id, company_id, line_id, contact_phone, last_message_at, ai_pause_mode")
+    .eq("id", item.conversation_id)
+    .maybeSingle();
+  if (!conv) return skip("conversa não encontrada");
+  if (conv.last_message_at && item.sent_at && new Date(conv.last_message_at).getTime() > new Date(item.sent_at).getTime() + 5000) return skip("a conversa andou depois do envio");
+  if (conv.ai_pause_mode === "manual") return skip("a equipe assumiu a conversa");
+  const { data: dnc } = await (db().from("whatsapp_contacts") as any)
+    .select("id").eq("company_id", conv.company_id).eq("phone_e164", conv.contact_phone).eq("do_not_contact", true).limit(1);
+  if (dnc?.length) return skip("contato pediu para não ser contatado");
+  const { data: line } = await (db().from("whatsapp_lines") as any).select("*").eq("id", conv.line_id).maybeSingle();
+  if (!line?.is_active) return skip("linha inativa");
+
+  const slug = (item.imoveis ?? [])[0];
+  if (slug) {
+    const url = `${SITE_URL}/api/foto/${slug}/1`;
+    const { data: ph } = await (db().from("whatsapp_messages") as any)
+      .insert({ conversation_id: conv.id, direction: "outbound", sender: "ai", text: "", message_type: "image", media_url: url, media_mime_type: "image/jpeg", status: "pending", metadata: { reengajamento: true, lembrete: true, reengage_id: item.id } })
+      .select("id")
+      .single();
+    try {
+      const sent = await sendMedia(conv.contact_phone, url, "image/jpeg", "", "foto.jpg", line.provider_instance || undefined, line.provider_token || undefined);
+      await (db().from("whatsapp_messages") as any).update({ status: "sent", external_id: sent.external_id ?? null }).eq("id", ph.id);
+    } catch (e) {
+      await (db().from("whatsapp_messages") as any).update({ status: "failed" }).eq("id", ph.id);
+      console.error("[reengage] foto do lembrete falhou", e);
+    }
+    await new Promise((res) => setTimeout(res, 1500 + Math.random() * 1500));
+  }
+  const text = humanize(String(item.lembrete));
+  const { data: row } = await (db().from("whatsapp_messages") as any)
+    .insert({ conversation_id: conv.id, direction: "outbound", sender: "ai", text, message_type: "text", status: "pending", metadata: { reengajamento: true, lembrete: true, reengage_id: item.id, approved_by: item.approved_by } })
+    .select("id")
+    .single();
+  try {
+    await typing(line, conv.contact_phone, text);
+    const sent = await sendText(conv.contact_phone, text, line.provider_instance || undefined, line.provider_token || undefined);
+    await (db().from("whatsapp_messages") as any).update({ status: "sent", external_id: sent.external_id ?? null }).eq("id", row.id);
+  } catch (e) {
+    await (db().from("whatsapp_messages") as any).update({ status: "failed" }).eq("id", row.id);
+    await (db().from("reengage_items") as any).update({ error: `lembrete: ${String(e).slice(0, 200)}` }).eq("id", item.id);
+    return `lembrete com erro: ${String(e).slice(0, 120)}`;
+  }
+  const at = iso(new Date());
+  await (db().from("whatsapp_conversations") as any).update({ last_message_text: text.slice(0, 280), last_message_at: at, updated_at: at }).eq("id", conv.id);
+  await (db().from("reengage_items") as any).update({ lembrete_message_id: row.id, lembrete_sent_at: at }).eq("id", item.id);
+  return "lembrete enviado";
 }
 
 /** Marca respostas a mensagens de reengajamento (para a aba e as métricas). */

@@ -28,6 +28,11 @@ type Item = {
   motivo: string | null;
   agenda: string | null;
   mensagem: string | null;
+  lembrete: string | null;
+  lembrete_status: "enviado" | "pulado" | null;
+  lembrete_sent_at: string | null;
+  idioma: string | null;
+  prioridade: number | null;
   scheduled_for: string | null;
   sent_at: string | null;
   replied_at: string | null;
@@ -140,7 +145,7 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
     const f = (s: Item["status"][]) =>
       items.filter((i) => s.includes(i.status) && (!camp || (camp === "none" ? !i.campaign_id : i.campaign_id === camp)));
     return {
-      sugerido: f(["sugerido", "pulado", "erro"]).sort((a, b) => (order[a.temperatura ?? "fria"] ?? 3) - (order[b.temperatura ?? "fria"] ?? 3) || (b.conv?.last_message_at ?? "").localeCompare(a.conv?.last_message_at ?? "")),
+      sugerido: f(["sugerido", "pulado", "erro"]).sort((a, b) => (b.prioridade ?? -1) - (a.prioridade ?? -1) || (order[a.temperatura ?? "fria"] ?? 3) - (order[b.temperatura ?? "fria"] ?? 3) || (b.conv?.last_message_at ?? "").localeCompare(a.conv?.last_message_at ?? "")),
       agendado: f(["agendado", "enviando"]).sort((a, b) => (a.scheduled_for ?? "").localeCompare(b.scheduled_for ?? "")),
       enviado: f(["enviado"]).sort((a, b) => (b.sent_at ?? "").localeCompare(a.sent_at ?? "")),
       venda: f(["aguardando"]),
@@ -163,6 +168,19 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Falha");
     }
+  };
+  // Aprovar em lote os quentes da campanha filtrada (cada um entra na fila com as regras de sempre).
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
+  const hotOfCampaign = camp && camp !== "none" ? byTab.sugerido.filter((i) => i.status === "sugerido" && i.temperatura === "quente" && i.mensagem) : [];
+  const approveHot = async () => {
+    const list = hotOfCampaign;
+    setBulk({ done: 0, total: list.length });
+    for (const [n, i] of list.entries()) {
+      await act(i.id, { action: "approve", mensagem: i.mensagem, ...(i.lembrete ? { lembrete: i.lembrete } : {}) });
+      setBulk({ done: n + 1, total: list.length });
+    }
+    setBulk(null);
+    load();
   };
   const cancelFollowup = async (convId: string) => {
     try {
@@ -229,6 +247,18 @@ export function ReengagePanel({ onOpenConversation }: { onOpenConversation: (id:
               <option key={id} value={id}>Campanha: {nome}</option>
             ))}
           </select>
+          {tab === "sugerido" && hotOfCampaign.length > 0 && (
+            <button
+              onClick={() => {
+                if (window.confirm(`Aprovar e colocar na fila as ${hotOfCampaign.length} mensagens quentes desta campanha? Elas saem aos poucos, até ${data?.rules.dailyLimit ?? 20} por dia.`)) approveHot();
+              }}
+              disabled={!!bulk}
+              className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 font-semibold text-white disabled:opacity-60"
+            >
+              {bulk ? <Loader2 size={12} className="animate-spin" /> : <Flame size={12} />}
+              {bulk ? `Aprovando… ${bulk.done}/${bulk.total}` : `Aprovar os ${hotOfCampaign.length} quentes`}
+            </button>
+          )}
         </div>
       )}
       {tab === "outros" && (untriaged > 0 || triaging) && (
@@ -276,8 +306,10 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 
 function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: Record<string, unknown>) => Promise<void>; onOpen: (id: string) => void }) {
   const [msg, setMsg] = useState(i.mensagem ?? "");
+  const [rem, setRem] = useState(i.lembrete ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => setMsg(i.mensagem ?? ""), [i.mensagem]);
+  useEffect(() => setRem(i.lembrete ?? ""), [i.lembrete]);
   const run = async (key: string, body: Record<string, unknown>) => {
     setBusy(key);
     await onAct(i.id, body);
@@ -285,7 +317,8 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
   };
   const name = i.nome || i.conv?.contact_name || i.conv?.contact_phone || i.contact_phone || "Contato";
   const editable = ["sugerido", "pulado", "erro", "agendado"].includes(i.status);
-  const changed = msg.trim() !== (i.mensagem ?? "").trim();
+  const changed = msg.trim() !== (i.mensagem ?? "").trim() || rem.trim() !== (i.lembrete ?? "").trim();
+  const lembreteBody = i.lembrete !== null || rem.trim() ? { lembrete: rem.trim() } : {};
   const t = i.temperatura ? TEMP[i.temperatura] : null;
 
   return (
@@ -299,6 +332,7 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
             {i.tipo === "venda" && <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-100">Quer comprar</span>}
             {i.campaign && <span className="rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 ring-1 ring-brand-500/20">{i.campaign.nome}</span>}
             {i.fonte && <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">{FONTE[i.fonte] ?? i.fonte}</span>}
+            {i.idioma && !i.idioma.startsWith("pt") && <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700 ring-1 ring-amber-100">{i.idioma}</span>}
             {i.status === "pulado" && <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">Pulada: {i.error}</span>}
             {i.status === "erro" && <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700">Erro: {i.error}</span>}
           </div>
@@ -339,10 +373,25 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
         )
       )}
 
+      {(i.lembrete || (editable && i.campaign_id)) && !["sem_oportunidade", "aguardando"].includes(i.status) && (
+        <div className="space-y-1">
+          <div className="text-[11px] font-semibold text-gray-600">
+            Lembrete 2 dias depois, com uma foto da casa (só se não responder)
+            {i.lembrete_status === "enviado" && <span className="ml-1 font-normal text-emerald-700">· enviado {ago(i.lembrete_sent_at)}</span>}
+            {i.lembrete_status === "pulado" && <span className="ml-1 font-normal text-gray-500">· não foi preciso</span>}
+          </div>
+          {editable ? (
+            <textarea value={rem} onChange={(e) => setRem(e.target.value)} rows={2} maxLength={500} placeholder="Sem lembrete" className="w-full resize-y rounded-lg border border-gray-200 bg-sky-50/40 p-2 text-[13px] text-gray-700 focus:border-brand-400 focus:outline-none" />
+          ) : (
+            <div className="whitespace-pre-wrap rounded-lg bg-sky-50/60 p-2 text-[13px] text-gray-700">{i.lembrete}</div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-1.5">
         {["sugerido", "pulado", "erro"].includes(i.status) && (
           <>
-            <button disabled={!!busy || msg.trim().length < 2} onClick={() => run("approve", { action: "approve", mensagem: msg.trim() })} className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+            <button disabled={!!busy || msg.trim().length < 2} onClick={() => run("approve", { action: "approve", mensagem: msg.trim(), ...lembreteBody })} className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
               {busy === "approve" ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Aprovar e agendar
             </button>
             <button disabled={!!busy} onClick={() => run("discard", { action: "discard" })} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-50">
@@ -354,7 +403,7 @@ function Card({ item: i, onAct, onOpen }: { item: Item; onAct: (id: string, b: R
           <>
             <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800"><CalendarClock size={12} /> Envio {at(i.scheduled_for)}</span>
             {changed && (
-              <button disabled={!!busy} onClick={() => run("edit", { action: "edit", mensagem: msg.trim() })} className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+              <button disabled={!!busy} onClick={() => run("edit", { action: "edit", mensagem: msg.trim(), ...lembreteBody })} className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
                 <Check size={12} /> Salvar texto
               </button>
             )}
