@@ -4,6 +4,7 @@ import { requireFullAccess } from "@/lib/auth";
 import { requireLineAccess } from "@/lib/whatsapp/auth";
 import { logActivity } from "@/lib/audit/log";
 import { getConversationById } from "@/lib/db/queries/whatsapp";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { pauseConversation, pmsAgentForLine, resumeConversation } from "@/lib/reservas-ai/control";
 import { apiError, apiForbidden, apiNotFound, apiServerError, apiSuccess, apiUnauthorized } from "@/lib/api/response";
 
@@ -14,6 +15,7 @@ import { apiError, apiForbidden, apiNotFound, apiServerError, apiSuccess, apiUna
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause"), hours: z.number().int().min(1).max(168).nullable() }),
   z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("cancel_followup") }),
 ]);
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -30,6 +32,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (parsed.data.action === "pause") {
       const who = user.full_name || user.email || "equipe";
       await pauseConversation(id, parsed.data.hours, parsed.data.hours ? `Pausada por ${who} (retoma em ${parsed.data.hours} h)` : `Pausada por ${who} (sem retomada)`);
+    } else if (parsed.data.action === "cancel_followup") {
+      await (createAdminClient().from("whatsapp_conversations") as any) // eslint-disable-line @typescript-eslint/no-explicit-any
+        .update({ ai_followup_due_at: null })
+        .eq("id", id);
     } else {
       await resumeConversation(id, `reativada por ${user.email}`);
     }

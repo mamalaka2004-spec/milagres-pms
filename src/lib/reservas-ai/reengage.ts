@@ -1,0 +1,303 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// ===========================================================================
+// Reengajar: oportunidades em conversas antigas do WhatsApp de Reservas.
+// 1. analyzeConversation: a Mila lê a conversa, diz se há oportunidade, o que a pessoa
+//    queria, por que esfriou, confere a agenda e sugere UMA mensagem curta.
+// 2. A equipe aprova (agenda o envio), edita ou descarta. Nada sai sem aprovação.
+// 3. sendDueReengage (worker ai-tick): envia um item por vez, com digitação simulada,
+//    dentro da janela e do limite diário; pula quem voltou a conversar. Ao enviar, a
+//    Mila fica ativa na conversa para responder quando a pessoa voltar.
+// ===========================================================================
+import { getOpenAI } from "@/lib/ai/client";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
+import { nextInWindow, todayISO, TZ } from "./behavior";
+import { siteAvailability } from "./knowledge";
+import { DEFAULT_MODEL, describe, type HistMsg } from "./runtime";
+
+const db = () => createAdminClient();
+const iso = (d: Date) => d.toISOString();
+
+/** Regras anti-banimento do reengajamento (combinadas com o Marcelo). */
+export const REENGAGE_RULES = {
+  windowStart: "09:00",
+  windowEnd: "19:00",
+  minGapMin: 3,
+  maxGapMin: 8,
+  dailyLimit: 20,
+  periodDays: 60,
+};
+
+export const PROPS: Record<string, string> = {
+  "cobertura-mar-bella": "Cobertura Mar Bella (Villa Kanui 201, até 10 pessoas)",
+  "cobertura-rota-206": "Cobertura Rota 206 (Villa Kanui 206, até 9 pessoas)",
+  "duplex-kanui-116": "Duplex Kanui 116 (até 9 pessoas)",
+  "villa-green": "Villa Green",
+  "tamona-18": "Casa Tamoná 18",
+  "tamona-07": "Casa Tamoná 07",
+  "cotinguiba-08": "Casa Cotinguiba 08",
+};
+
+async function llmJson(system: string, user: string, maxTokens = 1200): Promise<any> {
+  const body: any = {
+    model: DEFAULT_MODEL,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    response_format: { type: "json_object" },
+    reasoning_effort: "low",
+    max_completion_tokens: maxTokens,
+  };
+  let res: any;
+  try {
+    res = await getOpenAI().chat.completions.create(body);
+  } catch {
+    // Alguns modelos não aceitam response_format: pede o JSON só pelo prompt.
+    delete body.response_format;
+    res = await getOpenAI().chat.completions.create(body);
+  }
+  const raw: string = res.choices?.[0]?.message?.content ?? "{}";
+  try {
+    return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  } catch {
+    return {};
+  }
+}
+
+const dateBR = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
+const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+const ANALYZE_PROMPT = `Você analisa conversas antigas do WhatsApp de Reservas da Milagres Hospedagens (7 hospedagens por temporada em São Miguel dos Milagres e Porto de Pedras, Alagoas) para descobrir oportunidades de reengajar quem pediu informação e não fechou.
+Responda só com JSON:
+{"oportunidade": true|false, "motivo_sem_oportunidade": "...", "temperatura": "quente"|"morna"|"fria", "nome": "primeiro nome ou null", "interesse": "1 frase do que a pessoa queria", "imoveis": ["slugs"], "checkin": "YYYY-MM-DD ou null", "checkout": "YYYY-MM-DD ou null", "hospedes": número ou null, "motivo": "1 frase: por que a conversa parou"}
+Regras:
+- Sem oportunidade: já reservou (pagou, mandou comprovante, a equipe confirmou), é hóspede atual ou passado falando da estadia, é proprietário, fornecedor, prestador ou parceiro, pediu para não ser contatado, disse que desistiu ou fechou em outro lugar, ou nunca falou de hospedagem.
+- quente: pediu valor, datas ou disponibilidade e a conversa parou do lado de quem esperava resposta, ou ficou de confirmar; morna: pediu informação geral; fria: pouco interesse.
+- Use só o que está na conversa. Datas sem ano: a próxima ocorrência a partir da data da conversa. Slugs válidos: cobertura-mar-bella, cobertura-rota-206, duplex-kanui-116, villa-green, tamona-18, tamona-07, cotinguiba-08.
+- Nunca copie dados sensíveis (documentos, senhas, endereço) para o JSON.`;
+
+const WRITE_PROMPT = `Você escreve UMA mensagem curta de WhatsApp para retomar uma conversa antiga da Milagres Hospedagens (hospedagens por temporada na Rota Ecológica dos Milagres, Alagoas). A equipe vai revisar antes de enviar.
+Responda só com JSON: {"mensagem": "..."}
+Regras:
+- Tom caloroso, natural e breve (até 3 frases, no máximo 350 caracteres), como alguém da equipe. Comece com "Oi, <nome>!" se souber o nome, senão "Oi!". Pode se apresentar como "aqui é a Mila, da Milagres Hospedagens".
+- Retome o interesse dela com um detalhe concreto da conversa (casa, datas, grupo) e faça uma pergunta simples que convide a responder.
+- Use a situação da agenda que vier: se as datas ainda estão livres, diga que ainda estão livres "por enquanto"; se ocuparam, ofereça as alternativas; se as datas já passaram, pergunte se pensa em outra data.
+- Nunca fale preço, desconto, condição ou promoção que não esteja na conversa. Réveillon: "pacote especial", sem valor. Não pressione, não invente urgência.
+- Não diga que é assistente virtual, IA ou robô. Sem links. No máximo 1 emoji.`;
+
+/** Lê a conversa e cria/atualiza o item de reengajamento. */
+export async function analyzeConversation(convId: string): Promise<{ status: string }> {
+  const { data: conv } = await (db().from("whatsapp_conversations") as any)
+    .select("id, company_id, contact_name, contact_phone, last_message_at")
+    .eq("id", convId)
+    .maybeSingle();
+  if (!conv) return { status: "erro" };
+  const { data: rows } = await (db().from("whatsapp_messages") as any)
+    .select("direction, sender, text, message_type, file_name, metadata, created_at")
+    .eq("conversation_id", convId)
+    .order("created_at", { ascending: false })
+    .limit(60);
+  const hist = ((rows ?? []) as HistMsg[]).reverse();
+  const when = (s: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(s));
+  const transcript = hist
+    .map((m) => `[${when(m.created_at)}] ${m.direction === "inbound" ? "Contato" : m.sender === "ai" ? "Mila" : m.sender === "system" ? "Nota" : "Equipe"}: ${describe(m).slice(0, 400)}`)
+    .join("\n");
+
+  const today = todayISO();
+  const a = await llmJson(ANALYZE_PROMPT, `Hoje: ${today}. Nome no WhatsApp: ${conv.contact_name ?? "?"}\n\nConversa:\n${transcript}`);
+  const base = {
+    company_id: conv.company_id,
+    conversation_id: conv.id,
+    conv_last_at: conv.last_message_at,
+    analyzed_at: iso(new Date()),
+    nome: typeof a.nome === "string" ? a.nome.slice(0, 40) : null,
+    interesse: typeof a.interesse === "string" ? a.interesse.slice(0, 300) : null,
+    imoveis: Array.isArray(a.imoveis) ? a.imoveis.filter((s: unknown) => typeof s === "string" && s in PROPS).slice(0, 4) : [],
+    checkin: isDate(a.checkin) ? a.checkin : null,
+    checkout: isDate(a.checkout) ? a.checkout : null,
+    hospedes: Number.isInteger(a.hospedes) && a.hospedes > 0 && a.hospedes < 40 ? a.hospedes : null,
+    temperatura: ["quente", "morna", "fria"].includes(a.temperatura) ? a.temperatura : "morna",
+    updated_at: iso(new Date()),
+  };
+
+  if (a.oportunidade !== true) {
+    await (db().from("reengage_items") as any).upsert(
+      { ...base, status: "sem_oportunidade", motivo: typeof a.motivo_sem_oportunidade === "string" ? a.motivo_sem_oportunidade.slice(0, 300) : null, mensagem: null },
+      { onConflict: "conversation_id" }
+    );
+    return { status: "sem_oportunidade" };
+  }
+
+  // Agenda de hoje para as datas que a pessoa pediu.
+  let agenda = "A pessoa não chegou a dizer datas.";
+  if (base.checkin && base.checkout) {
+    if (base.checkin < today) agenda = `As datas que a pessoa pediu (${dateBR(base.checkin)} a ${dateBR(base.checkout)}) já passaram.`;
+    else {
+      const r = await siteAvailability({ checkin: base.checkin, checkout: base.checkout, hospedes: base.hospedes ?? undefined, imoveis: base.imoveis.length ? base.imoveis : undefined });
+      if ("itens" in r && r.itens) {
+        agenda = r.itens
+          .slice(0, 4)
+          .map((i) =>
+            i.status === "livre"
+              ? `${i.nome}: livre de ${dateBR(base.checkin!)} a ${dateBR(base.checkout!)}`
+              : i.status === "ocupado"
+                ? `${i.nome}: ocupada nessas datas${i.alternativas?.length ? ` (livre em ${i.alternativas.slice(0, 2).map((x) => `${dateBR(x.checkin)} a ${dateBR(x.checkout)}`).join(" ou ")})` : ""}`
+                : `${i.nome}: a equipe confirma a agenda`
+          )
+          .join("; ");
+      } else agenda = "Não consegui consultar a agenda agora.";
+    }
+  }
+
+  const w = await llmJson(
+    WRITE_PROMPT,
+    [
+      `Hoje: ${today}.`,
+      `Nome: ${base.nome ?? "desconhecido"}.`,
+      `Interesse: ${base.interesse ?? "-"}.`,
+      base.imoveis.length ? `Hospedagens: ${base.imoveis.map((s: string) => PROPS[s]).join(", ")}.` : "",
+      base.hospedes ? `Grupo: ${base.hospedes} pessoas.` : "",
+      `Por que parou: ${typeof a.motivo === "string" ? a.motivo : "-"}.`,
+      `Agenda hoje: ${agenda}`,
+      `Últimas mensagens:\n${transcript.split("\n").slice(-12).join("\n")}`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    800
+  );
+  const mensagem = typeof w.mensagem === "string" ? w.mensagem.trim().slice(0, 600) : "";
+  await (db().from("reengage_items") as any).upsert(
+    { ...base, status: mensagem ? "sugerido" : "erro", motivo: typeof a.motivo === "string" ? a.motivo.slice(0, 300) : null, agenda, mensagem: mensagem || null, error: mensagem ? null : "sem mensagem" },
+    { onConflict: "conversation_id" }
+  );
+  return { status: mensagem ? "sugerido" : "erro" };
+}
+
+/** Próximo horário de envio: janela 9h–19h, 3 a 8 min depois do último, até 20 por dia. */
+export async function nextSendSlot(companyId: string): Promise<Date> {
+  const r = REENGAGE_RULES;
+  const { data: last } = await (db().from("reengage_items") as any)
+    .select("scheduled_for")
+    .eq("company_id", companyId)
+    .in("status", ["agendado", "enviando", "enviado"])
+    .not("scheduled_for", "is", null)
+    .order("scheduled_for", { ascending: false })
+    .limit(1);
+  const gap = (r.minGapMin + Math.random() * (r.maxGapMin - r.minGapMin)) * 60_000;
+  const lastAt = last?.[0]?.scheduled_for ? new Date(last[0].scheduled_for).getTime() : 0;
+  let t = new Date(Math.max(Date.now() + 60_000, lastAt + gap));
+  for (let guard = 0; guard < 30; guard++) {
+    t = nextInWindow(t, r.windowStart, r.windowEnd);
+    const day = todayISO(t);
+    const dayStart = new Date(`${day}T00:00:00-03:00`);
+    const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+    const { count } = await (db().from("reengage_items") as any)
+      .select("id", { count: "exact", head: true })
+      .eq("company_id", companyId)
+      .in("status", ["agendado", "enviando", "enviado"])
+      .gte("scheduled_for", iso(dayStart))
+      .lt("scheduled_for", iso(dayEnd));
+    if ((count ?? 0) < r.dailyLimit) return t;
+    // Dia cheio: vai para o início da janela do dia seguinte, com um pequeno sorteio.
+    t = new Date(dayEnd.getTime() + (9 * 60 + Math.random() * 20) * 60_000);
+  }
+  return t;
+}
+
+/** "Digitando…" proporcional ao tamanho (2 a 7 s). */
+async function typing(line: any, phone: string, text: string) {
+  const ms = Math.min(7000, Math.max(2000, text.length * 40));
+  const base = (process.env.EVOLUTION_API_URL || "").replace(/\/+$/, "");
+  const key = line.provider_token || process.env.EVOLUTION_API_KEY;
+  const instance = line.provider_instance || process.env.EVOLUTION_DEFAULT_INSTANCE;
+  if (base && key && instance) {
+    await fetch(`${base}/chat/sendPresence/${instance}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: key },
+      body: JSON.stringify({ number: toEvolutionRecipient(phone), presence: "composing", delay: ms, options: { presence: "composing", delay: ms } }),
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => null);
+  }
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+/** Envia o próximo item aprovado que venceu (um por chamada). */
+export async function sendDueReengage(): Promise<string | null> {
+  const { data: due } = await (db().from("reengage_items") as any)
+    .select("id")
+    .eq("status", "agendado")
+    .lte("scheduled_for", iso(new Date()))
+    .order("scheduled_for", { ascending: true })
+    .limit(1);
+  const id = due?.[0]?.id;
+  if (!id) return null;
+  const { data: item } = await (db().from("reengage_items") as any)
+    .update({ status: "enviando", updated_at: iso(new Date()) })
+    .eq("id", id)
+    .eq("status", "agendado")
+    .select("*")
+    .maybeSingle();
+  if (!item) return null;
+  const skip = async (why: string) => {
+    await (db().from("reengage_items") as any).update({ status: "pulado", error: why, updated_at: iso(new Date()) }).eq("id", id);
+    return `pulado: ${why}`;
+  };
+
+  const { data: conv } = await (db().from("whatsapp_conversations") as any)
+    .select("id, company_id, line_id, contact_phone, last_message_at, ai_profile")
+    .eq("id", item.conversation_id)
+    .maybeSingle();
+  if (!conv) return skip("conversa não encontrada");
+  if (item.conv_last_at && conv.last_message_at && new Date(conv.last_message_at).getTime() > new Date(item.conv_last_at).getTime() + 1000)
+    return skip("a conversa andou depois da aprovação");
+  const { data: dnc } = await (db().from("whatsapp_contacts") as any)
+    .select("id")
+    .eq("company_id", conv.company_id)
+    .eq("phone_e164", conv.contact_phone)
+    .eq("do_not_contact", true)
+    .limit(1);
+  if (dnc?.length) return skip("contato pediu para não ser contatado");
+  const { data: line } = await (db().from("whatsapp_lines") as any).select("*").eq("id", conv.line_id).maybeSingle();
+  if (!line?.is_active) return skip("linha inativa");
+
+  const text = String(item.mensagem ?? "").trim();
+  if (!text) return skip("sem mensagem");
+  const { data: row } = await (db().from("whatsapp_messages") as any)
+    .insert({
+      conversation_id: conv.id, direction: "outbound", sender: "ai", text, message_type: "text", status: "pending",
+      metadata: { reengajamento: true, reengage_id: id, approved_by: item.approved_by },
+    })
+    .select("id")
+    .single();
+  try {
+    await typing(line, conv.contact_phone, text);
+    const r = await sendText(conv.contact_phone, text, line.provider_instance || undefined, line.provider_token || undefined);
+    await (db().from("whatsapp_messages") as any).update({ status: "sent", external_id: r.external_id ?? null }).eq("id", row.id);
+  } catch (e) {
+    await (db().from("whatsapp_messages") as any).update({ status: "failed" }).eq("id", row.id);
+    await (db().from("reengage_items") as any).update({ status: "erro", error: String(e).slice(0, 300), updated_at: iso(new Date()) }).eq("id", id);
+    return `erro: ${String(e).slice(0, 120)}`;
+  }
+  const now = iso(new Date());
+  // A Mila assume a conversa quando a pessoa responder (a equipe continua com prioridade).
+  await (db().from("whatsapp_conversations") as any)
+    .update({
+      ai_active: true, ai_pause_mode: null, ai_paused_at: null, ai_paused_reason: null, ai_resume_at: null,
+      ai_reply_due_at: null, ai_followup_due_at: null,
+      ai_profile: { ...(conv.ai_profile ?? {}), tipo: (conv.ai_profile?.tipo ?? "lead"), reengajado_em: now },
+      last_message_text: text.slice(0, 280), last_message_at: now, updated_at: now,
+    })
+    .eq("id", conv.id);
+  await (db().from("reengage_items") as any).update({ status: "enviado", sent_at: now, message_id: row.id, error: null, updated_at: now }).eq("id", id);
+  return "enviado";
+}
+
+/** Marca respostas a mensagens de reengajamento (para a aba e as métricas). */
+export async function markReengageReply(convId: string) {
+  await (db().from("reengage_items") as any)
+    .update({ replied_at: iso(new Date()), updated_at: iso(new Date()) })
+    .eq("conversation_id", convId)
+    .eq("status", "enviado")
+    .is("replied_at", null);
+}

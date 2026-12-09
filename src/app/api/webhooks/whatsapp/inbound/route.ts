@@ -7,6 +7,7 @@ import {
 import { isOutsideBusinessHours } from "@/lib/whatsapp/auth";
 import { handleCampaignInbound } from "@/lib/campaigns/inbound";
 import { maybePauseOnHumanReply } from "@/lib/whatsapp/human-takeover";
+import { markReengageReply } from "@/lib/reservas-ai/reengage";
 import { isAiEcho, pmsAgentForLine, registerHumanMessage, runDueReplies, scheduleReply } from "@/lib/reservas-ai/control";
 import { createNotification } from "@/lib/notifications/create";
 import { rehostInboundMediaDetailed } from "@/lib/whatsapp/media";
@@ -201,6 +202,7 @@ export async function POST(request: NextRequest) {
     // Conversas vindas de campanha: a IA responde MESMO em horário comercial
     // (override só para respostas de campanha); opt-out silencia a IA.
     // IA de Reservas do PMS: agenda a resposta (o worker ai-tick responde); o n8n não chama a ai-reply.
+    if (pmsAi && !fromMe) await markReengageReply(conv.id).catch(() => null);
     if (pmsAi && !fromMe && !campaignOptOut && aiMasterEnabled && line.ai_enabled && conv.ai_active && conv.status === "open") {
       try {
         const due = await scheduleReply(conv, pmsAi.behavior);

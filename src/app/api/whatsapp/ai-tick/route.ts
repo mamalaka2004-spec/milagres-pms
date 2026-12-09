@@ -4,6 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiError, apiServerError, apiSuccess } from "@/lib/api/response";
 import { processFollowup, resumeDue, runDueReplies } from "@/lib/reservas-ai/control";
+import { sendDueReengage } from "@/lib/reservas-ai/reengage";
 
 /**
  * Worker da IA de Reservas — chamado a cada minuto pelo pg_cron do Supabase
@@ -42,6 +43,15 @@ export async function POST(request: NextRequest) {
           console.error("[ai-tick] follow-up falhou", id, e);
           log[`fu:${id}`] = `erro: ${e instanceof Error ? e.message : e}`;
         }
+      }
+    }
+    // Reengajamento aprovado pela equipe: no máximo um por minuto (o agendamento já espaça 3 a 8 min).
+    if (Date.now() - started < 45_000) {
+      try {
+        const r = await sendDueReengage();
+        if (r) log.reengajar = r;
+      } catch (e) {
+        console.error("[ai-tick] reengajamento falhou", e);
       }
     }
     if (Object.keys(log).length || resumed) console.log("[ai-tick]", JSON.stringify({ resumed, ...log }));

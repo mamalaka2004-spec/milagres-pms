@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   MessageSquare, Loader2, Search, Pin, PinOff, Star, Bot, BotOff,
   Phone, AlertCircle, ChevronLeft, Play, Maximize2, Minimize2,
-  PanelRightClose, PanelRightOpen, LayoutGrid,
+  PanelRightClose, PanelRightOpen, LayoutGrid, Sparkles,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
@@ -13,6 +13,7 @@ import { MediaContent } from "@/components/chat/media-content";
 import { ContactPanel } from "@/components/whatsapp/contact-panel";
 import { AiBanner, AiControl, type AiConvFields } from "@/components/whatsapp/ai-control";
 import { SiteVisitLink } from "@/components/whatsapp/site-visit-link";
+import { ReengagePanel } from "@/components/whatsapp/reengage-panel";
 import { FunnelBoard } from "@/components/funnel/funnel-board";
 import { api, formatTime } from "@/lib/chat/utils";
 import { Avatar } from "@/components/chat/avatar";
@@ -34,7 +35,7 @@ export function WhatsappShell() {
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
   const [loadingLines, setLoadingLines] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"conversas" | "funil">("conversas");
+  const [view, setView] = useState<"conversas" | "funil" | "reengajar">("conversas");
   const [focusConvId, setFocusConvId] = useState<string | null>(null);
 
   // /conversations?c=<id> abre direto uma conversa (ex.: vindo do Chat do Site).
@@ -78,7 +79,7 @@ export function WhatsappShell() {
     <div className={cn(SHELL_HEIGHT, "flex flex-col gap-3")}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1 p-1 bg-gray-100/70 rounded-xl">
-          {([{ id: "conversas", label: "Conversas", icon: MessageSquare }, { id: "funil", label: "Funil", icon: LayoutGrid }] as const).map((v) => (
+          {([{ id: "conversas", label: "Conversas", icon: MessageSquare }, { id: "funil", label: "Funil", icon: LayoutGrid }, { id: "reengajar", label: "Reengajar", icon: Sparkles }] as const).map((v) => (
             <button key={v.id} onClick={() => setView(v.id)} aria-pressed={view === v.id}
               className={cn("px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40 flex items-center gap-1.5",
                 view === v.id ? "bg-white shadow-sm text-brand-600" : "text-gray-500 hover:text-gray-700")}>
@@ -90,7 +91,9 @@ export function WhatsappShell() {
           <LinePicker lines={lines} activeId={activeLine.id} onSelect={setActiveLineId} />
         )}
       </div>
-      {view === "funil" ? (
+      {view === "reengajar" ? (
+        <ReengagePanel onOpenConversation={(id) => { setFocusConvId(id); setView("conversas"); }} />
+      ) : view === "funil" ? (
         <div className="flex-1 border border-gray-200 rounded-2xl bg-white shadow-sm overflow-hidden min-h-0 p-3 flex flex-col">
           <FunnelBoard
             type="locacao"
