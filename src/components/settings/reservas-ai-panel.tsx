@@ -10,7 +10,7 @@ const DAYS: [DayKey, string][] = [
 ];
 const REASONS: [string, string][] = [
   ["valor", "Valor"], ["reserva", "Fechar reserva"], ["comprovante", "Comprovante"], ["acesso", "Dados de acesso"],
-  ["problema", "Problema"], ["reclamacao", "Reclamação"], ["excecao", "Exceção"], ["pedido", "Pediu pessoa"], ["duvida", "Dúvida sem resposta"],
+  ["problema", "Problema"], ["reclamacao", "Reclamação"], ["excecao", "Exceção"], ["pedido", "Pediu pessoa"], ["duvida", "Dúvida sem resposta"], ["venda", "Quer comprar imóvel"],
 ];
 
 const box = "rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none disabled:bg-gray-50";

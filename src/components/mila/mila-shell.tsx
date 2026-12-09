@@ -37,6 +37,7 @@ type Session = {
   nudge_seen?: boolean | null;
   chat_opened?: boolean | null;
   wa_code?: string | null;
+  vendas?: boolean | null;
 };
 type Message = { id: number; session_id: string; created_at: string; role: "user" | "assistant" | "event"; content: string; page: string | null; meta: Record<string, unknown> | null };
 
@@ -52,6 +53,7 @@ const FILTERS = [
   ["live", "Ao vivo"],
   ["lead", "Com contato"],
   ["wa", "Foram ao WhatsApp"],
+  ["vendas", "Vendas"],
 ] as const;
 const LIVE_MS = 5 * 60_000;
 
@@ -158,6 +160,8 @@ export function MilaShell() {
       { label: "Deixaram contato", v: convs.filter(hasLead).length },
       { label: "Foram ao WhatsApp", v: inPeriod.filter((s) => s.wa_clicked).length },
     ];
+    // Vendas: visitas e conversas no atendimento de compra (página /vendas ou Mila no modo vendas).
+    const sales = inPeriod.filter((s) => s.vendas);
     const bySource = new Map<string, { total: number; leads: number; wa: number }>();
     for (const s of convs) {
       const k = sourceLabel(s);
@@ -178,6 +182,7 @@ export function MilaShell() {
       avail: count((s) => s.avail_checked),
       sources: [...bySource.entries()].sort((a, b) => b[1].total - a[1].total),
       funnel,
+      sales: { visits: sales.length, convs: sales.filter((s) => s.msg_count > 0).length, leads: sales.filter(hasLead).length, wa: sales.filter((s) => s.wa_clicked).length },
     };
   }, [inPeriod, sessions]);
 
@@ -188,6 +193,7 @@ export function MilaShell() {
       if (filter === "live" && !isLive(s)) return false;
       if (filter === "lead" && !hasLead(s)) return false;
       if (filter === "wa" && !s.wa_clicked) return false;
+      if (filter === "vendas" && !s.vendas) return false;
       if (!q) return true;
       return [s.lead_name, s.lead_phone, s.lead_email, s.source, s.city, s.campaign].some((v) => v?.toLowerCase().includes(q));
     });
@@ -250,6 +256,24 @@ export function MilaShell() {
         </ul>
         <p className="mt-2 text-[11px] text-gray-400">Convite e abertura do chat contam desde 7/12/2026, quando o site passou a registrar esses cliques.</p>
       </div>
+
+      {/* Vendas */}
+      {stats.sales.visits > 0 && (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-gray-800">Imóveis à venda</h2>
+            <button onClick={() => setFilter("vendas")} className="text-[11px] font-medium text-brand-600 hover:underline">
+              Ver conversas de vendas
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Kpi label="Visitas no atendimento de vendas" value={stats.sales.visits} />
+            <Kpi label="Conversaram com a Mila" value={stats.sales.convs} />
+            <Kpi label="Deixaram contato" value={stats.sales.leads} />
+            <Kpi label="Foram ao WhatsApp de Vendas" value={stats.sales.wa} />
+          </div>
+        </div>
+      )}
 
       {/* Origem */}
       <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -339,6 +363,7 @@ export function MilaShell() {
                         <span>· {s.msg_count} msg</span>
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1 pl-4">
+                        {s.vendas && <Flag tone="brand">Vendas</Flag>}
                         {hasLead(s) && <Flag tone="brand">Contato</Flag>}
                         {s.avail_checked && <Flag>Datas</Flag>}
                         {s.price_checked && <Flag>Preço</Flag>}
@@ -453,6 +478,7 @@ function Thread({ db, supabase, s, onBack }: { db: { from: (t: string) => any };
               <Phone size={11} /> {wa.from ? "Veio do WhatsApp · abrir conversa" : "Continuou no WhatsApp · abrir conversa"}
             </a>
           )}
+          {s.vendas && <Info icon={<Tag size={11} />}>Interesse em comprar imóvel</Info>}
           <Info icon={<Tag size={11} />}>
             {sourceLabel(s)}
             {s.medium ? ` · ${s.medium}` : ""}

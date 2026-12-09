@@ -9,7 +9,7 @@ import { getGuide, listGuides, resolveGuestByPhone, searchKb } from "@/lib/db/qu
 import { pageLink, SITE_URL, siteAvailability } from "./knowledge";
 import { todayISO } from "./behavior";
 
-export const HANDOFF_REASONS = ["valor", "reserva", "comprovante", "acesso", "problema", "reclamacao", "excecao", "pedido", "duvida", "outro"] as const;
+export const HANDOFF_REASONS = ["valor", "reserva", "comprovante", "acesso", "problema", "reclamacao", "excecao", "pedido", "duvida", "venda", "outro"] as const;
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
 
 export interface Profile {
