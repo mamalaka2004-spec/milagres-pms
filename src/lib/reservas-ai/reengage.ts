@@ -13,7 +13,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
 import { nextInWindow, todayISO, TZ } from "./behavior";
 import { siteAvailability } from "./knowledge";
-import { DEFAULT_MODEL, describe, type HistMsg } from "./runtime";
+import { DEFAULT_MODEL, describe, humanize, type HistMsg } from "./runtime";
+import { ensureSiteCode, hasSiteLink, touchSiteCode, withSiteCode } from "./bridge";
 
 const db = () => createAdminClient();
 const iso = (d: Date) => d.toISOString();
@@ -342,7 +343,7 @@ export async function sendDueReengage(): Promise<string | null> {
   };
 
   const { data: conv } = await (db().from("whatsapp_conversations") as any)
-    .select("id, company_id, line_id, contact_phone, last_message_at, ai_profile")
+    .select("id, company_id, line_id, contact_phone, last_message_at, ai_profile, site_code")
     .eq("id", item.conversation_id)
     .maybeSingle();
   if (!conv) return skip("conversa não encontrada");
@@ -358,8 +359,14 @@ export async function sendDueReengage(): Promise<string | null> {
   const { data: line } = await (db().from("whatsapp_lines") as any).select("*").eq("id", conv.line_id).maybeSingle();
   if (!line?.is_active) return skip("linha inativa");
 
-  const text = String(item.mensagem ?? "").trim();
+  let text = humanize(String(item.mensagem ?? "").trim());
   if (!text) return skip("sem mensagem");
+  // Link do site com o código da conversa: no site, a Mila já sabe quem é e do que falaram.
+  if (hasSiteLink(text)) {
+    const code = await ensureSiteCode(conv);
+    text = withSiteCode(text, code);
+    if (code) await touchSiteCode(conv.id);
+  }
   const { data: row } = await (db().from("whatsapp_messages") as any)
     .insert({
       conversation_id: conv.id, direction: "outbound", sender: "ai", text, message_type: "text", status: "pending",

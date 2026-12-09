@@ -113,8 +113,23 @@ function toChat(history: HistMsg[]): ChatCompletionMessageParam[] {
 }
 
 /** WhatsApp usa *negrito* com um asterisco; tira títulos markdown. */
-export function toWhatsApp(text: string): string {
+/**
+ * Tira marcas de texto de IA que a pessoa percebe: travessão (—/–) vira vírgula ou ponto,
+ * reticências de um caractere viram três pontos e aspas curvas viram retas.
+ */
+export function humanize(text: string): string {
   return text
+    .replace(/[ \t]*[—–][ \t]*(?=\n|$)/g, ".")
+    .replace(/^[ \t]*[—–][ \t]*/gm, "- ")
+    .replace(/[ \t]*[—–][ \t]*/g, ", ")
+    .replace(/,\s*([.,;:!?])/g, "$1")
+    .replace(/…/g, "...")
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'");
+}
+
+export function toWhatsApp(text: string): string {
+  return humanize(text)
     .replace(/\*\*(.+?)\*\*/g, "*$1*")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1: $2")
