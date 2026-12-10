@@ -6,6 +6,7 @@ import { SCOPE_WRITE } from "./oauth";
 import { READ_TOOLS } from "./tools/read";
 import { WRITE_TOOLS } from "./tools/write";
 import { ToolError, type McpTool, type ToolContext } from "./tools/types";
+import { encodeArgs, PAINEL_URI, painelContents, painelResource } from "./ui";
 
 /**
  * Servidor MCP (JSON-RPC 2.0 sobre Streamable HTTP, sem estado): cada POST traz
@@ -21,7 +22,9 @@ const INSTRUCTIONS = `Conector do Milagres PMS (Milagres Hospedagens — aluguel
 - Os imóveis têm nome curto (Kanui 201/Mar Bella, Villa Green, Tamoná 18, Tamoná 07, Cotinguiba 08, Duplex Kanui 116); se tiver dúvida, use listar_imoveis.
 - Reservas feitas direto no Airbnb/Booking aparecem como bloqueios de calendário (sem valores); as diretas ficam como reservas do PMS.
 - Ferramentas que alteram dados devolvem primeiro uma prévia. Mostre a prévia ao usuário e só repita com confirmar: true depois que ele aprovar. Nunca confirme por conta própria.
-- Senhas, Wi-Fi e códigos de acesso não estão disponíveis por este conector.`;
+- Senhas, Wi-Fi e códigos de acesso não estão disponíveis por este conector.
+- Quando o app mostra o painel visual (cartões/listas da Milagres), não repita a lista inteira em texto: comente só o essencial (destaques, alertas, próximo passo).
+- Toda consulta traz um link "Ver ao vivo no PMS"; ofereça esse link quando a pessoa quiser acompanhar ou abrir em tela cheia.`;
 
 const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS] as unknown as McpTool[];
 
@@ -32,6 +35,8 @@ function visibleTools(scopes: string[]): McpTool[] {
 
 function describeTool(t: McpTool) {
   return {
+    // Painel visual (MCP Apps): Claude e ChatGPT desenham o resultado em cartões.
+    _meta: { ui: { resourceUri: PAINEL_URI }, "ui/resourceUri": PAINEL_URI },
     name: t.name,
     title: t.title,
     description: t.description,
@@ -61,14 +66,38 @@ function fail(id: JsonRpcId, code: number, message: string, data?: unknown) {
   return { jsonrpc: "2.0" as const, id, error: { code, message, ...(data !== undefined ? { data } : {}) } };
 }
 
-function toolResult(payload: unknown, isError = false) {
+function toolResult(payload: unknown, isError = false, extra: Record<string, unknown> = {}) {
   const text = typeof payload === "string" ? payload : JSON.stringify(payload, null, 1);
-  const structured = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  let structured: Record<string, unknown> | undefined;
+  if (!isError && payload && typeof payload === "object") {
+    structured = Array.isArray(payload) ? { itens: payload } : { ...(payload as Record<string, unknown>) };
+    Object.assign(structured, extra);
+  }
+  const previewUrl = typeof extra._preview_url === "string" ? extra._preview_url : null;
   return {
-    content: [{ type: "text", text }],
-    ...(structured && !isError ? { structuredContent: structured } : {}),
+    content: [{ type: "text", text: previewUrl ? `${text}\n\nVer ao vivo no PMS: ${previewUrl}` : text }],
+    ...(structured ? { structuredContent: structured } : {}),
     ...(isError ? { isError: true } : {}),
   };
+}
+
+/** Link do "ao vivo": a mesma visão aberta no PMS (login normal), atualizando sozinha. */
+export function previewUrl(origin: string, tool: string, args: unknown): string {
+  return `${origin}/ia/preview?t=${encodeURIComponent(tool)}&a=${encodeArgs(args)}`;
+}
+
+/** Executa uma ferramenta de consulta fora do MCP (página "ao vivo"). */
+export async function runReadTool(name: string, args: unknown, ctx: ToolContext): Promise<unknown> {
+  const tool = ALL_TOOLS.find((t) => t.name === name && !t.write);
+  if (!tool) throw new ToolError("Visão não disponível.");
+  const parsed = tool.input.safeParse(args ?? {});
+  if (!parsed.success) throw new ToolError("Parâmetros inválidos.");
+  const out = await tool.handler(parsed.data, ctx);
+  return Array.isArray(out) ? { itens: out } : out;
+}
+
+export function isReadTool(name: string): boolean {
+  return ALL_TOOLS.some((t) => t.name === name && !t.write);
 }
 
 async function callTool(params: any, ctx: ToolContext) {
@@ -98,7 +127,10 @@ async function callTool(params: any, ctx: ToolContext) {
       });
     }
     console.info(`[mcp] ${tool.name} ok ${Date.now() - started}ms user=${ctx.user.id}${executed ? " (executou)" : ""}`);
-    return { result: toolResult(out) };
+    const extra: Record<string, unknown> = { _tool: tool.name };
+    if (!tool.write) extra._preview_url = previewUrl(ctx.origin, tool.name, parsed.data);
+    else extra._args = parsed.data;
+    return { result: toolResult(out, false, extra) };
   } catch (err) {
     if (err instanceof ToolError) return { result: toolResult(err.message, true) };
     if (err instanceof ZodError) return { result: toolResult(`Dados inválidos: ${err.message}`, true) };
@@ -121,7 +153,11 @@ export async function handleRpc(msg: JsonRpcRequest, ctx: ToolContext): Promise<
       const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : SUPPORTED_PROTOCOL_VERSIONS[0];
       return ok(id, {
         protocolVersion,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { listChanged: false },
+          extensions: { "io.modelcontextprotocol/ui": {} },
+        },
         serverInfo: SERVER_INFO,
         instructions: INSTRUCTIONS,
       });
@@ -136,7 +172,12 @@ export async function handleRpc(msg: JsonRpcRequest, ctx: ToolContext): Promise<
       return ok(id, (r as any).result);
     }
     case "resources/list":
-      return ok(id, { resources: [] });
+      return ok(id, { resources: [painelResource()] });
+    case "resources/read": {
+      const uri = msg.params?.uri;
+      if (uri !== PAINEL_URI) return fail(id, -32002, `Resource not found: ${uri}`);
+      return ok(id, { contents: [painelContents()] });
+    }
     case "resources/templates/list":
       return ok(id, { resourceTemplates: [] });
     case "prompts/list":

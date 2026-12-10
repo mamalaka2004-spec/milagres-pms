@@ -41,7 +41,13 @@ export async function POST(req: Request) {
     clientName: verified.client.client_name,
     scopes: verified.scopes,
   };
-  const ctx = { user: verified.user, companyId: verified.user.company_id, scopes: verified.scopes, clientName: verified.client.client_name };
+  const ctx = {
+    user: verified.user,
+    companyId: verified.user.company_id,
+    scopes: verified.scopes,
+    clientName: verified.client.client_name,
+    origin: publicOrigin(req),
+  };
 
   return runWithMcpAuth(auth, async () => {
     if (Array.isArray(body)) {

@@ -35,6 +35,12 @@ function blockKind(b: { external_source: string | null; external_summary: string
   return "bloqueio_manual";
 }
 
+/** property_id → nome curto (guia), para trocar o título do anúncio pelo nome que a equipe usa. */
+async function unitNames(companyId: string): Promise<Map<string, string>> {
+  const units = await loadUnits(companyId, { includeInactive: true });
+  return new Map(units.map((u) => [u.property_id, u.nome]));
+}
+
 /* ───────────────────────────── resumo ───────────────────────────── */
 
 const resumoHoje = defineTool({
@@ -98,6 +104,7 @@ function unitOut(u: Unit) {
     minimo_noites: u.min_noites,
     airbnb: u.airbnb_url,
     booking: u.booking_url,
+    foto: u.foto,
   };
 }
 
@@ -151,6 +158,10 @@ const disponibilidade = defineTool({
         return {
           imovel: u.nome,
           codigo: u.codigo,
+          foto: u.foto,
+          max_hospedes: u.max_hospedes,
+          quartos: u.quartos,
+          airbnb: u.airbnb_url,
           disponivel: r.available && capacidadeOk && u.status === "active",
           ...(capacidadeOk ? {} : { motivo: `Capacidade máxima ${u.max_hospedes} hóspedes` }),
           ...(u.status !== "active" ? { motivo: `Imóvel ${u.status}` } : {}),
@@ -187,6 +198,7 @@ const buscarReservas = defineTool({
   write: false,
   handler: async (a, ctx) => {
     const property_id = a.imovel ? (await resolveUnit(ctx.companyId, a.imovel)).property_id : undefined;
+    const names = await unitNames(ctx.companyId);
     const list = await getReservations(ctx.companyId, {
       status: a.status,
       channel: a.canal,
@@ -201,7 +213,7 @@ const buscarReservas = defineTool({
       reservas: list.slice(0, limit).map((r) => ({
         codigo: r.booking_code,
         hospede: r.guest?.full_name ?? null,
-        imovel: r.property?.name ?? null,
+        imovel: (r.property && names.get(r.property.id)) || r.property?.name || null,
         canal: r.channel,
         check_in: r.check_in_date,
         check_out: r.check_out_date,
@@ -223,7 +235,7 @@ const verReserva = defineTool({
   write: false,
   handler: async (a, ctx) => {
     const id = await resolveReservationId(ctx.companyId, a.codigo);
-    const r = await getReservationById(id);
+    const [r, names] = await Promise.all([getReservationById(id), unitNames(ctx.companyId)]);
     const paid = r.payments.filter((p) => p.status === "completed" || p.status === "paid").reduce((s, p) => s + p.amount_cents, 0);
     return {
       codigo: r.booking_code,
@@ -231,7 +243,7 @@ const verReserva = defineTool({
       pagamento: r.payment_status,
       canal: r.channel,
       referencia_canal: r.channel_ref,
-      imovel: r.property ? { nome: r.property.name, codigo: r.property.code } : null,
+      imovel: r.property ? { nome: names.get(r.property.id) || r.property.name, codigo: r.property.code, foto: r.property.cover_image_url ?? null } : null,
       hospede: r.guest
         ? { nome: r.guest.full_name, telefone: r.guest.phone, email: r.guest.email, vip: r.guest.is_vip, estadias: r.guest.total_stays }
         : null,
@@ -333,13 +345,17 @@ const calendario = defineTool({
     if (nightsBetween(from, to) > 400) throw new ToolError("Período máximo de 400 dias.");
     const only = a.imovel ? await resolveUnit(ctx.companyId, a.imovel) : null;
     const [data, units] = await Promise.all([getCalendarData(ctx.companyId, from, to), loadUnits(ctx.companyId, { includeInactive: true })]);
+    const byId = new Map(units.map((u) => [u.property_id, u]));
     const nameOf = new Map(units.map((u) => [u.property_id, u.nome]));
-    const props = data.properties.filter((p) => !only || p.id === only.property_id);
+    const props = data.properties.filter((p) =>
+      only ? p.id === only.property_id : byId.get(p.id)?.status === "active"
+    );
     return {
       periodo: { de: from, ate: to },
       imoveis: props.map((p) => ({
         imovel: nameOf.get(p.id) || p.name,
         codigo: p.code,
+        foto: byId.get(p.id)?.foto ?? null,
         ocupacoes: [
           ...data.reservations
             .filter((r) => r.property_id === p.id && !["canceled", "no_show"].includes(r.status))

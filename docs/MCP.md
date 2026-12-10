@@ -21,6 +21,13 @@ Ações (`pms.write`): `criar_reserva`, `mudar_status_reserva`, `bloquear_datas`
 
 Toda ação funciona em duas etapas: sem `confirmar` devolve uma prévia e não altera nada; com `confirmar: true` executa.
 
+## Painel visual e "ao vivo"
+
+- **Na conversa:** todas as ferramentas apontam para o painel `ui://milagres/painel.html` (extensão MCP Apps). Claude e ChatGPT desenham o resultado em cartões e listas na paleta da Milagres (sálvia, creme, Cormorant Garamond + DM Sans), com tema claro/escuro. Prévias de ação têm botão **Confirmar**; disponibilidade tem **Reservar** (pede ao assistente para criar a reserva).
+- **Ao vivo:** cada consulta traz um link `/ia/preview?t=<ferramenta>&a=<args>` que abre a mesma visão no navegador, com o login normal do PMS, atualizando a cada minuto. Os dados vêm de `/api/mcp/preview` (só ferramentas de consulta).
+- O HTML fica em `src/lib/mcp/ui/painel.html` (sem dependências; incluído no deploy por `outputFileTracingIncludes`). CSP do painel: fontes do Google e o Storage do Supabase (fotos dos imóveis).
+- Onde o app não mostra o painel (alguns clientes móveis), a resposta em texto continua completa e o link "ao vivo" funciona em qualquer lugar.
+
 ## Como funciona por dentro
 
 - `src/app/api/mcp/route.ts` valida o Bearer e abre o contexto do usuário (`runWithMcpAuth`).

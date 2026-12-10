@@ -219,7 +219,7 @@ export async function checkAvailability(params: {
   // Conflicting blocked dates
   const { data: blocks, error: bErr } = await supabase
     .from("blocked_dates")
-    .select("id, start_date, end_date, reason")
+    .select("id, start_date, end_date, reason, external_source, external_summary")
     .eq("property_id", params.property_id)
     .lt("start_date", params.check_out_date)
     .gt("end_date", params.check_in_date);

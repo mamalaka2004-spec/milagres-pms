@@ -63,7 +63,8 @@ export async function updateSession(request: NextRequest) {
   const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
   // A tela de consentimento OAuth faz o próprio redirect para o login, preservando
   // os parâmetros do pedido (o redirect padrão abaixo descartaria a query).
-  const isOAuthPage = request.nextUrl.pathname.startsWith("/oauth/");
+  const isOAuthPage =
+    request.nextUrl.pathname.startsWith("/oauth/") || request.nextUrl.pathname.startsWith("/ia/");
 
   // Auth pages: redirect to dashboard if already logged in
   if (isAuthPage && user) {
