@@ -8,6 +8,8 @@ export interface ToolContext {
   companyId: string;
   scopes: string[];
   clientName: string | null;
+  /** Origem pública do PMS, para montar o link do "ao vivo". */
+  origin: string;
 }
 
 export interface McpTool<S extends z.ZodTypeAny = z.ZodTypeAny> {

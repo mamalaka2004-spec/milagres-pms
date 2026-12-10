@@ -22,6 +22,7 @@ export interface Unit {
   min_noites: number;
   airbnb_url: string | null;
   booking_url: string | null;
+  foto: string | null;
 }
 
 /** Apelidos usados pela equipe que não aparecem no nome do guia. */
@@ -46,7 +47,7 @@ export async function loadUnits(companyId: string, opts: { includeInactive?: boo
   const db = createAdminClient() as any;
   let pq = db
     .from("properties")
-    .select("id, name, code, slug, status, max_guests, bedrooms, bathrooms, min_nights, airbnb_listing_url, booking_listing_url")
+    .select("id, name, code, slug, status, max_guests, bedrooms, bathrooms, min_nights, airbnb_listing_url, booking_listing_url, cover_image_url")
     .eq("company_id", companyId)
     .is("deleted_at", null)
     .order("name");
@@ -73,6 +74,7 @@ export async function loadUnits(companyId: string, opts: { includeInactive?: boo
       min_noites: p.min_nights,
       airbnb_url: p.airbnb_listing_url ?? null,
       booking_url: p.booking_listing_url ?? null,
+      foto: p.cover_image_url ?? null,
     };
   });
 }

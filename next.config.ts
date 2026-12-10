@@ -20,6 +20,12 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // Conector MCP: o HTML do painel visual é lido em tempo de execução.
+  outputFileTracingIncludes: {
+    "/api/mcp": ["./src/lib/mcp/ui/**/*"],
+    "/api/mcp/preview": ["./src/lib/mcp/ui/**/*"],
+    "/ia/preview": ["./src/lib/mcp/ui/**/*"],
+  },
   // Conector MCP: metadados OAuth nos caminhos padrão (RFC 8414 / RFC 9728).
   async rewrites() {
     return [

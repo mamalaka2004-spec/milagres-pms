@@ -59,6 +59,16 @@ function requireManager(ctx: ToolContext) {
   if (!["admin", "manager"].includes(ctx.user.role)) throw new ToolError("Ação disponível só para administradores e gerentes.");
 }
 
+/** 2026-12-27 → 27/12/2026 (textos de prévia legíveis). */
+function br(d: string): string {
+  const [y, m, day] = d.split("-");
+  return `${day}/${m}/${y}`;
+}
+
+function reais(v: number | null | undefined): string {
+  return (v ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 function cleanPhone(p?: string | null): string | null {
   if (!p) return null;
   const digits = p.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
@@ -182,7 +192,7 @@ const criarReserva = defineTool({
     const canal = a.canal ?? "direct";
     if (!a.confirmar) {
       return preview(
-        `Criar reserva ${STATUS_PT[status]} no ${unit.nome}, ${a.check_in} a ${a.check_out} (${nights} noites), ${hospedes} hóspede(s), para ${a.hospede_nome}. Total R$ ${resumoValores.total_brl?.toFixed(2)}.`,
+        `Criar reserva ${STATUS_PT[status]} no ${unit.nome}, ${br(a.check_in)} a ${br(a.check_out)} (${nights} noites), ${hospedes} hóspede(s), para ${a.hospede_nome}. Total ${reais(resumoValores.total_brl)}.`,
         {
           imovel: unit.nome,
           canal,
@@ -311,7 +321,7 @@ const bloquearDatas = defineTool({
     if (reservas.length) throw new ToolError(`Há reservas nesse período: ${reservas.join("; ")}. Cancele ou ajuste antes de bloquear.`);
     const blocks = (avail.conflicting_blocks as any[]).map((b) => `${b.start_date} a ${b.end_date}`);
     if (!a.confirmar) {
-      return preview(`Bloquear ${unit.nome} de ${a.inicio} até ${a.fim} (${nightsBetween(a.inicio, a.fim)} noites), motivo ${a.motivo ?? "other"}.`, {
+      return preview(`Bloquear ${unit.nome} de ${br(a.inicio)} até ${br(a.fim)} (${nightsBetween(a.inicio, a.fim)} noites), motivo ${a.motivo ?? "other"}.`, {
         imovel: unit.nome,
         ...(blocks.length ? { aviso: `Já existem bloqueios sobrepostos: ${blocks.join("; ")}` } : {}),
       });
@@ -376,7 +386,7 @@ const removerBloqueio = defineTool({
       };
     }
     const b = rows[0];
-    if (!a.confirmar) return preview(`Remover o bloqueio do ${unit.nome} de ${b.start_date} a ${b.end_date} (${b.reason}).`, { bloqueio_id: b.id });
+    if (!a.confirmar) return preview(`Remover o bloqueio do ${unit.nome} de ${br(b.start_date)} a ${br(b.end_date)} (${b.reason}).`, { bloqueio_id: b.id });
     const { error } = await db.from("blocked_dates").delete().eq("id", b.id).eq("property_id", unit.property_id).is("external_source", null);
     if (error) throw error;
     await logActivity({
@@ -413,7 +423,7 @@ const criarTarefa = defineTool({
     const reservation_id = a.reserva ? await resolveReservationId(ctx.companyId, a.reserva) : undefined;
     const tipo = a.tipo ?? "checkout_clean";
     if (!a.confirmar) {
-      return preview(`Criar tarefa "${TASK_TYPE_LABELS[tipo]}" no ${unit.nome} para ${a.data}${a.hora ? ` às ${a.hora}` : ""}, prioridade ${a.prioridade ?? "normal"}.`, {
+      return preview(`Criar tarefa "${TASK_TYPE_LABELS[tipo]}" no ${unit.nome} para ${br(a.data)}${a.hora ? ` às ${a.hora}` : ""}, prioridade ${a.prioridade ?? "normal"}.`, {
         imovel: unit.nome,
         reserva: a.reserva ?? null,
       });
@@ -496,7 +506,7 @@ const reengajamento = defineTool({
     requireManager(ctx);
     if (a.fim < a.inicio) throw new ToolError("'fim' precisa ser depois de 'inicio'.");
     if (!a.confirmar) {
-      return preview(`Criar a campanha "${a.nome}" (${a.inicio} a ${a.fim}) para ${a.publicos.join(", ")} e gerar o primeiro lote de mensagens sugeridas. Nada será enviado sem aprovação no PMS.`, {
+      return preview(`Criar a campanha "${a.nome}" (${br(a.inicio)} a ${br(a.fim)}) para ${a.publicos.join(", ")} e gerar o primeiro lote de mensagens sugeridas. Nada será enviado sem aprovação no PMS.`, {
         limite: a.limite ?? 150,
         excluir_quem_falou_nos_ultimos_dias: a.excluir_dias ?? 45,
       });
@@ -558,7 +568,7 @@ const linkPagamento = defineTool({
     if (valor <= 0) throw new ToolError("Não há saldo em aberto nessa reserva.");
     const ambiente = (process.env.ASAAS_BASE_URL || "").includes("sandbox") || !process.env.ASAAS_BASE_URL ? "sandbox (teste)" : "produção";
     if (!a.confirmar) {
-      return preview(`Gerar cobrança ${a.forma ?? "PIX"} de R$ ${(valor / 100).toFixed(2)} para ${r.guest?.full_name ?? "o hóspede"} (reserva ${r.booking_code}).`, {
+      return preview(`Gerar cobrança ${a.forma ?? "PIX"} de ${reais(valor / 100)} para ${r.guest?.full_name ?? "o hóspede"} (reserva ${r.booking_code}).`, {
         saldo_em_aberto_brl: brl(aberto),
         ambiente_asaas: ambiente,
       });
