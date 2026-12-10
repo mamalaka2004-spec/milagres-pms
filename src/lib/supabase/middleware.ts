@@ -13,7 +13,11 @@ export async function updateSession(request: NextRequest) {
     pathname === "/faq" ||
     pathname === "/contact" ||
     pathname.startsWith("/api/booking/") ||
-    pathname.startsWith("/api/webhooks/");
+    pathname.startsWith("/api/webhooks/") ||
+    // Conector MCP: metadados OAuth são públicos; /api/mcp e /api/oauth/* validam o próprio token.
+    pathname.startsWith("/.well-known/") ||
+    pathname.startsWith("/api/mcp") ||
+    pathname.startsWith("/api/oauth/");
 
   // Fast path: public pages need no auth — skip the Supabase client and the
   // getUser() network round-trip entirely so they render with zero auth latency.
@@ -57,6 +61,9 @@ export async function updateSession(request: NextRequest) {
   // redirecionamos para a página de login (as públicas /api/booking e
   // /api/webhooks já saíram no fast-path isPublicPage acima).
   const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
+  // A tela de consentimento OAuth faz o próprio redirect para o login, preservando
+  // os parâmetros do pedido (o redirect padrão abaixo descartaria a query).
+  const isOAuthPage = request.nextUrl.pathname.startsWith("/oauth/");
 
   // Auth pages: redirect to dashboard if already logged in
   if (isAuthPage && user) {
@@ -69,7 +76,7 @@ export async function updateSession(request: NextRequest) {
   // públicas já retornaram no fast-path (isPublicPage) lá em cima. Antes havia
   // uma allowlist fixa de rotas (isDashboardPage) que ficava desatualizada a
   // cada fase nova — trocado por negação padrão, que cobre rotas futuras sozinho.
-  if (!user && !isAuthPage && !isApiRoute) {
+  if (!user && !isAuthPage && !isApiRoute && !isOAuthPage) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     // Only allow safe relative paths in redirectTo to avoid open-redirect attacks

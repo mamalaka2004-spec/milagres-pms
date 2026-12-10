@@ -6,6 +6,21 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BrandLeaf, BrandWordmark } from "@/components/brand/logo";
 
+/** Destino pós-login: só caminhos relativos do próprio PMS (evita open redirect). */
+function safeRedirectTarget(): string {
+  if (typeof window === "undefined") return "/dashboard";
+  const target = new URLSearchParams(window.location.search).get("redirectTo") || "";
+  if (target.startsWith("/") && !target.startsWith("//") && !target.startsWith("/\\")) {
+    try {
+      const u = new URL(target, window.location.origin);
+      if (u.origin === window.location.origin) return u.pathname + u.search;
+    } catch {
+      // cai no padrão
+    }
+  }
+  return "/dashboard";
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +49,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/dashboard");
+    router.push(safeRedirectTarget());
     router.refresh();
   };
 

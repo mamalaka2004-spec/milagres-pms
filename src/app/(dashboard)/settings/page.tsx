@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {
   MessageSquare, ChevronRight, Settings as SettingsIcon, Users, Bot, ScrollText,
-  KanbanSquare, Sparkles, BookOpen, Coins, CalendarClock, ClipboardList, Bell,
+  KanbanSquare, Sparkles, BookOpen, Coins, CalendarClock, ClipboardList, Bell, PlugZap,
   type LucideIcon,
 } from "lucide-react";
 import { requirePageAuth } from "@/lib/auth";
@@ -38,6 +38,7 @@ const GROUPS: SettingGroup[] = [
       { href: "/settings/ai", icon: Bot, title: "Inteligência Artificial", description: "Chave-mestra da IA do sistema e hierarquia de ativação (sistema → linha → conversa)." },
       { href: "/settings/ai-credits", icon: Coins, title: "Créditos de IA", description: "Saldo e consumo de créditos/tokens da IA, com histórico e recarga manual." },
       { href: "/settings/ai-agents", icon: Sparkles, title: "Agentes de IA", description: "Prompt, modelo, ferramentas e conhecimento de cada agente — e qual atende cada canal.", manageOnly: true },
+      { href: "/settings/conexoes-ia", icon: PlugZap, title: "Conexões de IA", description: "Conectar o PMS ao Claude, ChatGPT e outros assistentes (MCP) e desconectar aplicativos." },
       { href: "/settings/knowledge-base", icon: BookOpen, title: "Base de Conhecimento", description: "Guias dos imóveis (com mídia e PDF) e artigos/FAQ que a IA usa para responder.", manageOnly: true },
     ],
   },
