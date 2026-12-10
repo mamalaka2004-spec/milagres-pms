@@ -1,10 +1,15 @@
 import { redirect } from "next/navigation";
 import { createServerClient } from "@/lib/supabase/server";
 import type { Database, UserRole } from "@/types/database";
+import { getMcpAuth } from "@/lib/mcp/context";
 
 type User = Database["public"]["Tables"]["users"]["Row"];
 
 export async function getAuthUser(): Promise<User | null> {
+  // Chamada vinda do conector MCP (token OAuth já validado em /api/mcp).
+  const mcp = getMcpAuth();
+  if (mcp) return mcp.user.is_active === false ? null : (mcp.user as User);
+
   const supabase = await createServerClient();
 
   // getClaims() verifies the JWT signature locally (no network round-trip) when the

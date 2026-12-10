@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // Conector MCP: metadados OAuth nos caminhos padrão (RFC 8414 / RFC 9728).
+  async rewrites() {
+    return [
+      { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
+      { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api/oauth/metadata" },
+      { source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/protected-resource" },
+      { source: "/.well-known/oauth-protected-resource/:path*", destination: "/api/oauth/protected-resource" },
+    ];
+  },
   // Don't fail builds on lint warnings; CI/Vercel can lint separately if desired.
   eslint: {
     ignoreDuringBuilds: false,
