@@ -3,7 +3,7 @@ import type { GeckoExtractResponse, GeckoPlpParams, GeckoPlpResponse } from "./t
 const GECKO_BASE = "https://api.geckoapi.com.br/v1";
 
 /** Low-level POST /extract. Returns parsed JSON or throws GeckoApiError. */
-async function geckoExtract(
+export async function geckoExtract(
   payload: Record<string, unknown>,
   opts: { token?: string; signal?: AbortSignal } = {}
 ): Promise<unknown> {

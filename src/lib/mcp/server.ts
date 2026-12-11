@@ -5,6 +5,7 @@ import { toJsonSchema } from "./json-schema";
 import { SCOPE_WRITE } from "./oauth";
 import { READ_TOOLS } from "./tools/read";
 import { WRITE_TOOLS } from "./tools/write";
+import { AIRBNB_TOOLS } from "./tools/airbnb";
 import { ToolError, type McpTool, type ToolContext } from "./tools/types";
 import { encodeArgs, PAINEL_URI, painelContents, painelResource } from "./ui";
 
@@ -26,7 +27,7 @@ const INSTRUCTIONS = `Conector do Milagres PMS (Milagres Hospedagens — aluguel
 - Quando o app mostra o painel visual (cartões/listas da Milagres), não repita a lista inteira em texto: comente só o essencial (destaques, alertas, próximo passo).
 - Toda consulta traz um link "Ver ao vivo no PMS"; ofereça esse link quando a pessoa quiser acompanhar ou abrir em tela cheia.`;
 
-const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS] as unknown as McpTool[];
+const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...AIRBNB_TOOLS] as unknown as McpTool[];
 
 function visibleTools(scopes: string[]): McpTool[] {
   const canWrite = scopes.includes(SCOPE_WRITE);
@@ -88,7 +89,8 @@ export function previewUrl(origin: string, tool: string, args: unknown): string 
 
 /** Executa uma ferramenta de consulta fora do MCP (página "ao vivo"). */
 export async function runReadTool(name: string, args: unknown, ctx: ToolContext): Promise<unknown> {
-  const tool = ALL_TOOLS.find((t) => t.name === name && !t.write);
+  // Ferramentas que gastam créditos externos (Gecko) não entram no "ao vivo", que atualiza a cada minuto.
+  const tool = ALL_TOOLS.find((t) => t.name === name && !t.write && !t.openWorld);
   if (!tool) throw new ToolError("Visão não disponível.");
   const parsed = tool.input.safeParse(args ?? {});
   if (!parsed.success) throw new ToolError("Parâmetros inválidos.");
@@ -97,7 +99,7 @@ export async function runReadTool(name: string, args: unknown, ctx: ToolContext)
 }
 
 export function isReadTool(name: string): boolean {
-  return ALL_TOOLS.some((t) => t.name === name && !t.write);
+  return ALL_TOOLS.some((t) => t.name === name && !t.write && !t.openWorld);
 }
 
 async function callTool(params: any, ctx: ToolContext) {
@@ -128,7 +130,7 @@ async function callTool(params: any, ctx: ToolContext) {
     }
     console.info(`[mcp] ${tool.name} ok ${Date.now() - started}ms user=${ctx.user.id}${executed ? " (executou)" : ""}`);
     const extra: Record<string, unknown> = { _tool: tool.name };
-    if (!tool.write) extra._preview_url = previewUrl(ctx.origin, tool.name, parsed.data);
+    if (!tool.write && !tool.openWorld) extra._preview_url = previewUrl(ctx.origin, tool.name, parsed.data);
     else extra._args = parsed.data;
     return { result: toolResult(out, false, extra) };
   } catch (err) {

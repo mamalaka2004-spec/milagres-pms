@@ -19,6 +19,8 @@ Consulta (`pms.read`): `resumo_hoje`, `listar_imoveis`, `disponibilidade`, `busc
 
 Ações (`pms.write`): `criar_reserva`, `mudar_status_reserva`, `bloquear_datas`, `remover_bloqueio`, `criar_tarefa`, `controlar_ia_conversa`, `reengajamento_periodo`, `gerar_link_pagamento`.
 
+Airbnb via GeckoAPI (admin/gerente, consomem créditos da Gecko; fora do "ao vivo"): `airbnb_anuncio` (lê o anúncio: comodidades completas, nota, cancelamento, campos de preço), `preco_airbnb` (total do período como o hóspede vê na busca), `sincronizar_airbnb` (ação: cadastra as comodidades que faltam e grava nota/avaliações na página de vendas).
+
 Toda ação funciona em duas etapas: sem `confirmar` devolve uma prévia e não altera nada; com `confirmar: true` executa.
 
 ## Painel visual e "ao vivo"
