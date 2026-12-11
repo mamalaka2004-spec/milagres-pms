@@ -566,10 +566,25 @@
     }).join("") + "</div>" : '<div class="empty">Nada encontrado.</div>');
   }
 
+  function vAnuncio(d) {
+    var chips = (d.comodidades || []).map(function (c) { return '<span class="chip">' + esc(c) + "</span>"; }).join("");
+    var kpis = '<div class="kpis"><div class="kpi"><div class="l">Nota</div><div class="v">' + (d.nota != null ? esc(String(d.nota).replace(".", ",")) : "—") + '</div><div class="s">' + (d.avaliacoes != null ? plural(d.avaliacoes, "avaliação", "avaliações") : "") + '</div></div><div class="kpi"><div class="l">Capacidade</div><div class="v">' + (d.capacidade || "—") + '</div><div class="s">hóspedes</div></div><div class="kpi"><div class="l">Comodidades</div><div class="v">' + (d.comodidades || []).length + '</div></div><div class="kpi"><div class="l">Tipo</div><div class="s">' + esc(d.tipo || "—") + (d.superhost ? " · Superhost" : "") + "</div></div></div>";
+    return header(d.imovel || "Anúncio no Airbnb", esc(d.titulo || "")) + kpis +
+      (d.politica_cancelamento ? '<div class="section"><div class="st">Cancelamento</div><div class="note">' + esc(d.politica_cancelamento) + "</div></div>" : "") +
+      '<div class="section"><div class="st">Comodidades no Airbnb <span class="n">' + (d.comodidades || []).length + '</span></div><div class="chips">' + (chips || '<span class="muted">Nenhuma.</span>') + "</div></div>";
+  }
+  function vPreco(d) {
+    var p = d.periodo || {};
+    if (d.encontrado === false) return header(d.imovel || "Preço no Airbnb", esc(range(p.check_in, p.check_out))) + '<div class="alert">' + esc(d.observacao || "Não encontrado.") + "</div>";
+    return header(d.imovel || "Preço no Airbnb", esc(range(p.check_in, p.check_out)) + " · " + plural(p.noites || 0, "noite", "noites") + " · " + plural(d.hospedes || 2, "hóspede", "hóspedes")) +
+      '<div class="kpis"><div class="kpi"><div class="l">Total no Airbnb</div><div class="v">' + money(d.total_brl) + "</div>" + (d.total_sem_desconto_brl && d.total_sem_desconto_brl !== d.total_brl ? '<div class="s"><s>' + money(d.total_sem_desconto_brl) + "</s></div>" : "") + '</div><div class="kpi"><div class="l">Média por noite</div><div class="v">' + money(d.media_por_noite_brl) + "</div></div></div>" +
+      (d.observacao ? '<div class="section small muted">' + esc(d.observacao) + "</div>" : "");
+  }
+
   /* ───────── ações (prévia → confirmar) ───────── */
-  var ACTION_TITLE = { criar_reserva: "Nova reserva", mudar_status_reserva: "Mudar status", bloquear_datas: "Bloquear datas", remover_bloqueio: "Remover bloqueio", criar_tarefa: "Nova tarefa", controlar_ia_conversa: "Mila na conversa", reengajamento_periodo: "Reengajamento", gerar_link_pagamento: "Cobrança no Asaas" };
+  var ACTION_TITLE = { criar_reserva: "Nova reserva", mudar_status_reserva: "Mudar status", bloquear_datas: "Bloquear datas", remover_bloqueio: "Remover bloqueio", criar_tarefa: "Nova tarefa", controlar_ia_conversa: "Mila na conversa", reengajamento_periodo: "Reengajamento", gerar_link_pagamento: "Cobrança no Asaas", sincronizar_airbnb: "Sincronizar com o Airbnb" };
   var HIDE = { previa: 1, nada_foi_alterado: 1, resumo: 1, proximo_passo: 1, feito: 1, _tool: 1, _args: 1, _preview_url: 1 };
-  var LABEL = { imovel: "Imóvel", canal: "Canal", status: "Status", hospede: "Hóspede", valores: "Valores", noites: "Noites", diarias_brl: "Diárias", origem_diarias: "Origem das diárias", limpeza_brl: "Limpeza", hospede_extra_brl: "Hóspede extra", desconto_brl: "Desconto", total_brl: "Total", taxa_plataforma_brl: "Taxa da plataforma", liquido_brl: "Líquido", reserva: "Reserva", de: "De", para: "Para", aviso: "Aviso", atencao: "Atenção", codigo: "Código", check_in: "Entrada", check_out: "Saída", nome: "Nome", telefone: "Telefone", email: "E-mail", ja_cadastrado: "Já cadastrado", bloqueio_id: "Bloqueio", ate: "Até", tarefa_id: "Tarefa", tipo: "Tipo", data: "Data", conversa: "Conversa", ia: "Mila", retoma_em: "Retoma em", estado_atual: "Estado atual", campanha: "Campanha", limite: "Limite", excluir_quem_falou_nos_ultimos_dias: "Pular quem falou nos últimos (dias)", saldo_em_aberto_brl: "Saldo em aberto", ambiente_asaas: "Ambiente Asaas", valor_brl: "Valor", link: "Link", pix_copia_e_cola: "Pix copia e cola", vencimento: "Vencimento", primeiro_lote: "Primeiro lote" };
+  var LABEL = { comodidades_no_airbnb: "Comodidades no Airbnb", a_adicionar: "A adicionar", exemplos: "Exemplos", nota: "Nota", avaliacoes: "Avaliações", comodidades_adicionadas: "Comodidades adicionadas", erro: "Erro", imovel: "Imóvel", canal: "Canal", status: "Status", hospede: "Hóspede", valores: "Valores", noites: "Noites", diarias_brl: "Diárias", origem_diarias: "Origem das diárias", limpeza_brl: "Limpeza", hospede_extra_brl: "Hóspede extra", desconto_brl: "Desconto", total_brl: "Total", taxa_plataforma_brl: "Taxa da plataforma", liquido_brl: "Líquido", reserva: "Reserva", de: "De", para: "Para", aviso: "Aviso", atencao: "Atenção", codigo: "Código", check_in: "Entrada", check_out: "Saída", nome: "Nome", telefone: "Telefone", email: "E-mail", ja_cadastrado: "Já cadastrado", bloqueio_id: "Bloqueio", ate: "Até", tarefa_id: "Tarefa", tipo: "Tipo", data: "Data", conversa: "Conversa", ia: "Mila", retoma_em: "Retoma em", estado_atual: "Estado atual", campanha: "Campanha", limite: "Limite", excluir_quem_falou_nos_ultimos_dias: "Pular quem falou nos últimos (dias)", saldo_em_aberto_brl: "Saldo em aberto", ambiente_asaas: "Ambiente Asaas", valor_brl: "Valor", link: "Link", pix_copia_e_cola: "Pix copia e cola", vencimento: "Vencimento", primeiro_lote: "Primeiro lote" };
   function fmtVal(k, v) {
     if (v == null || v === "") return "—";
     if (typeof v === "boolean") return v ? "Sim" : "Não";
@@ -585,7 +600,9 @@
     Object.keys(obj || {}).forEach(function (k) {
       if (HIDE[k]) return;
       var v = obj[k];
+      if (v === undefined) return;
       if (v && typeof v === "object" && !Array.isArray(v)) { out += '<dt class="grp">' + esc(LABEL[k] || k.replace(/_/g, " ")) + '</dt><dd class="grp"></dd>' + kvList(v); return; }
+      if (Array.isArray(v) && v.length && typeof v[0] === "object") { v.forEach(function (it) { out += '<dt class="grp">' + esc(it.imovel || it.nome || LABEL[k] || k) + '</dt><dd class="grp"></dd>' + kvList(Object.assign({}, it, { imovel: undefined, nome: undefined })); }); return; }
       if (Array.isArray(v)) { out += "<dt>" + esc(LABEL[k] || k) + "</dt><dd>" + esc(v.map(function (x) { return typeof x === "object" ? JSON.stringify(x) : x; }).join(", ")) + "</dd>"; return; }
       var f = fmtVal(k, v);
       if (f == null) return;
@@ -619,7 +636,7 @@
   var VIEWS = {
     resumo_hoje: vResumo, listar_imoveis: vImoveis, disponibilidade: vDisponibilidade, buscar_reservas: vReservas, ver_reserva: vReserva,
     buscar_hospede: vHospede, calendario: vCalendario, ocupacao_receita: vOcupacao, tarefas: vTarefas, conversas: vConversas,
-    ver_conversa: vConversa, base_conhecimento: vKb
+    ver_conversa: vConversa, base_conhecimento: vKb, airbnb_anuncio: vAnuncio, preco_airbnb: vPreco
   };
 
   function renderError(text) {
