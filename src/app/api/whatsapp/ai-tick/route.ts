@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { apiError, apiServerError, apiSuccess } from "@/lib/api/response";
 import { processFollowup, resumeDue, runDueReplies } from "@/lib/reservas-ai/control";
 import { sendDueReengage, sendDueReminder } from "@/lib/reservas-ai/reengage";
+import { watchdogTick } from "@/lib/whatsapp/watchdog";
 
 /**
  * Worker da IA de Reservas — chamado a cada minuto pelo pg_cron do Supabase
@@ -31,6 +32,14 @@ export async function POST(request: NextRequest) {
     const started = Date.now();
     const log: Record<string, string> = {};
     const resumed = await resumeDue();
+
+    // Vigia da entrega do WhatsApp: reinicia a instância se ela parou de entregar mensagens.
+    try {
+      const w = await watchdogTick();
+      if (w) log.vigia = w;
+    } catch (e) {
+      console.error("[ai-tick] vigia falhou", e);
+    }
 
     Object.assign(log, await runDueReplies(4, 40_000));
 

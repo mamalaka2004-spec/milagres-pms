@@ -20,6 +20,7 @@ import { isAiEcho, pmsAgentForLine, registerHumanMessage, runDueReplies, schedul
 import { createNotification } from "@/lib/notifications/create";
 import { rehostInboundMediaDetailed } from "@/lib/whatsapp/media";
 import { decodeWaMessage, isLegacyPlaceholder, LEGACY_UNSUPPORTED, type DecodedEvent } from "@/lib/whatsapp/decode";
+import { LAG_RESTART_S, restartOnLag } from "@/lib/whatsapp/watchdog";
 import type { Database, WaMessageType } from "@/types/database";
 
 export type LineRow = Database["public"]["Tables"]["whatsapp_lines"]["Row"];
@@ -107,6 +108,10 @@ export async function processInbound(line: LineRow, input: InboundInput): Promis
   const lagS = input.sentAt ? Math.round((Date.now() - input.sentAt.getTime()) / 1000) : null;
   if (lagS != null && lagS > LAG_WARN_S) {
     console.warn(`[inbound] atraso de ${lagS}s na linha ${line.provider_instance} (${decoded.waType}, ${input.externalId ?? "sem id"})`);
+  }
+  if (lagS != null && lagS > LAG_RESTART_S) {
+    // Sessão da Evolution travada entregando em lote: reinicia para destravar o resto da fila.
+    after(() => restartOnLag(line, lagS).catch((e) => console.error("[inbound] vigia falhou:", e)));
   }
 
   if (decoded.kind === "ignore") {

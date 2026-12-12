@@ -223,6 +223,24 @@ export async function connectInstance(instance: string, apiKey?: string): Promis
   return { state, qrBase64, code, pairingCode };
 }
 
+/**
+ * Reinicia a sessão da instância (mesmo botão "Restart" do painel da Evolution).
+ * Não desconecta o número nem pede QR: só refaz a conexão com o WhatsApp, o que
+ * destrava a entrega de mensagens quando a sessão "trava" conectada.
+ */
+export async function restartInstance(instance: string, apiKey?: string): Promise<void> {
+  const cfg = getConfig(instance, apiKey);
+  const res = await fetch(`${cfg.baseUrl}/instance/restart/${cfg.instance}`, {
+    method: "POST",
+    headers: { apikey: cfg.apiKey },
+  });
+  if (res.status === 401) throw new Error(EVO_UNAUTHORIZED);
+  if (!res.ok) {
+    const raw = await res.text().catch(() => "");
+    throw new Error(`Evolution restart HTTP ${res.status}: ${raw.slice(0, 200)}`);
+  }
+}
+
 /* ─────────────────────── Inbound media download ─────────────────────── */
 
 export interface EvoMediaBase64 {
