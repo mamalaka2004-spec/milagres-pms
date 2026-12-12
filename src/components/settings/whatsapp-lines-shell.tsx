@@ -102,7 +102,56 @@ export function WhatsappLinesShell() {
             Conecte seu primeiro número WhatsApp para começar.
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <>
+          {/* Celular: um cartão por linha */}
+          <ul className="md:hidden divide-y divide-gray-100">
+            {lines.map((l) => (
+              <li key={l.id} className="p-3 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-gray-900 text-sm">{l.label}</div>
+                    <div className="text-[11px] text-gray-500 flex items-center gap-1">
+                      <Phone size={10} aria-hidden="true" /> {l.phone}
+                      {!l.is_active && <span className="ml-1 text-rose-600">(inativa)</span>}
+                    </div>
+                  </div>
+                  <span className={cn(
+                    "shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border",
+                    l.purpose === "sales" ? "bg-amber-50 text-amber-700 border-amber-200"
+                      : l.purpose === "booking" ? "bg-brand-500/10 text-brand-700 border-brand-200"
+                      : "bg-gray-50 text-gray-600 border-gray-200"
+                  )}>
+                    {PURPOSE_LABEL[l.purpose]}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+                  <span>{l.provider}{l.provider_instance ? ` · ${l.provider_instance}` : ""}</span>
+                  {l.ai_enabled ? (
+                    <span className="text-emerald-600 inline-flex items-center gap-1"><Bot size={12} aria-hidden="true" /> IA ativa</span>
+                  ) : (
+                    <span className="text-gray-400 inline-flex items-center gap-1"><BotOff size={12} aria-hidden="true" /> IA desativada</span>
+                  )}
+                  {l.business_hours && <span className="inline-flex items-center gap-1"><Clock size={11} aria-hidden="true" /> horário definido</span>}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <ConnectionCell line={l} onOpen={() => setConnFor(l)} />
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => setBackfillFor(l)} aria-label="Importar histórico do Evolution" className="text-gray-500 hover:text-brand-600 p-2 rounded hover:bg-gray-100 transition-colors duration-200">
+                      <Download size={15} aria-hidden="true" />
+                    </button>
+                    <button onClick={() => setGrantsFor(l)} aria-label="Gerenciar usuários" className="text-gray-500 hover:text-brand-600 p-2 rounded hover:bg-gray-100 transition-colors duration-200">
+                      <Users size={15} aria-hidden="true" />
+                    </button>
+                    <button onClick={() => remove(l)} aria-label="Excluir linha" className="text-gray-500 hover:text-rose-600 p-2 rounded hover:bg-gray-100 transition-colors duration-200">
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {/* Tablet/computador: tabela */}
+          <table className="hidden md:table w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-100 text-[11px] text-gray-500 uppercase tracking-wider">
               <tr>
                 <th className="text-left px-3 py-2 font-semibold">Linha</th>
@@ -187,6 +236,7 @@ export function WhatsappLinesShell() {
               ))}
             </tbody>
           </table>
+          </>
         )}
       </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Send, Loader2, AlertCircle, Paperclip, Mic, Trash2, X, Sparkles, FileText } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { AiAssistBar } from "@/components/chat/ai-assist-bar";
@@ -59,6 +59,15 @@ export function ChatComposer({
   onSent: () => void;
 }) {
   const [text, setText] = useState("");
+  // Celular: placeholder curto (o atalho de teclado não se aplica).
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [pending, setPending] = useState<PendingMedia | null>(null);
   // Foto do site (já hospedada no site) escolhida no botão "Enviar site": vai como imagem + legenda.
   const [siteShare, setSiteShare] = useState<SiteShareItem | null>(null);
@@ -206,7 +215,8 @@ export function ChatComposer({
 
       {aiActive && (
         <div className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5 mb-2 flex items-center gap-2">
-          <Sparkles size={12} aria-hidden="true" /> IA ativa nesta conversa. Pause (no painel) antes de responder manualmente, pra não enviar duas respostas.
+          <Sparkles size={12} className="shrink-0" aria-hidden="true" />
+          <span>IA ativa nesta conversa.<span className="hidden sm:inline"> Pause (no painel) antes de responder manualmente, pra não enviar duas respostas.</span><span className="sm:hidden"> Pause antes de responder.</span></span>
         </div>
       )}
 
@@ -265,7 +275,9 @@ export function ChatComposer({
           </button>
         </div>
       ) : (
-        <div className="flex gap-2 items-end">
+        <div className="flex flex-col gap-1.5 md:flex-row md:items-end md:gap-2">
+          {/* Ferramentas: fileira própria no celular, à esquerda do campo no computador */}
+          <div className="flex items-center gap-1 md:gap-2 shrink-0 md:pb-1.5">
           <ComposerTools accent={accent} onInsert={(t) => setText((prev) => prev + t)} variables={{ nome: contactName, empresa: "Milagres Hospedagens", telefone: contactPhone }} />
           {purpose === "booking" && <SiteSharePicker accent={accent} onPick={pickSiteShare} />}
 
@@ -273,16 +285,18 @@ export function ChatComposer({
           <button type="button" onClick={() => fileRef.current?.click()} aria-label="Anexar arquivo" className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40 shrink-0">
             <Paperclip size={18} aria-hidden="true" />
           </button>
+          </div>
 
+          <div className="flex gap-2 items-end flex-1 min-w-0">
           <textarea
             ref={taRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
             aria-label="Digite uma mensagem"
-            placeholder={pending ? "Legenda (opcional)…" : "Mensagem… (Enter envia · Shift+Enter quebra linha)"}
+            placeholder={pending ? "Legenda (opcional)…" : narrow ? "Mensagem…" : "Mensagem… (Enter envia · Shift+Enter quebra linha)"}
             rows={1}
-            className={cn("flex-1 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm transition-colors duration-200 focus:outline-none focus:bg-white focus-visible:ring-2 max-h-36 overflow-y-auto", focusRing)}
+            className={cn("flex-1 min-w-0 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm transition-colors duration-200 focus:outline-none focus:bg-white focus-visible:ring-2 max-h-36 overflow-y-auto", focusRing)}
           />
 
           {canSend ? (
@@ -294,6 +308,7 @@ export function ChatComposer({
               <Mic size={17} aria-hidden="true" />
             </button>
           )}
+          </div>
         </div>
       )}
     </div>

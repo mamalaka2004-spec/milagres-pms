@@ -9,7 +9,7 @@ export default async function ConversationsPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-3">
+      <div className="hidden md:flex items-center gap-3">
         <div className="w-9 h-9 rounded-xl bg-brand-500 flex items-center justify-center shrink-0">
           <MessageSquare size={16} className="text-white" aria-hidden="true" />
         </div>
