@@ -55,4 +55,9 @@ export const inboundWebhookSchema = z.object({
   // True when the message was sent from the line's own phone (Evolution key.fromMe).
   // These are stored as outbound/agent so the CRM mirrors the WhatsApp app.
   from_me: z.boolean().optional().default(false),
+  // Opcional: envelope `message` cru da Evolution (data.message) + data.messageType.
+  // Quando enviado, o PMS decodifica sozinho (reação, apagada, editada, localização,
+  // contato, figurinha…) em vez de confiar no text/message_type do n8n.
+  raw_message: z.record(z.any()).optional().nullable(),
+  raw_type: z.string().max(80).optional().nullable(),
 });

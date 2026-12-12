@@ -13,7 +13,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
 import { nextInWindow, todayISO, TZ } from "./behavior";
 import { siteAvailability } from "./knowledge";
-import { DEFAULT_MODEL, describe, humanize, type HistMsg } from "./runtime";
+import { DEFAULT_MODEL, describe, humanize, type HistMsg, isContent } from "./runtime";
 import { ensureSiteCode, hasSiteLink, touchSiteCode, withSiteCode } from "./bridge";
 import { langHint } from "./language";
 import { sendMedia } from "@/lib/whatsapp/evolution";
@@ -119,7 +119,7 @@ async function loadTranscript(convId: string) {
     .eq("conversation_id", convId)
     .order("created_at", { ascending: false })
     .limit(60);
-  const hist = ((rows ?? []) as HistMsg[]).reverse();
+  const hist = ((rows ?? []) as HistMsg[]).reverse().filter(isContent);
   const when = (s: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(s));
   const transcript = hist
     .map((m) => `[${when(m.created_at)}] ${m.direction === "inbound" ? "Contato" : m.sender === "ai" ? "Mila" : m.sender === "system" ? "Nota" : "Equipe"}: ${describe(m).slice(0, 400)}`)

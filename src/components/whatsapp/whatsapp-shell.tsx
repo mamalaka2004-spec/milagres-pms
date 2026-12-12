@@ -485,20 +485,42 @@ function MessageBubble({ message, grouped }: { message: MsgRow; grouped: boolean
   }
   const outbound = message.direction === "outbound";
   const isAi = outbound && message.sender === "ai";
+  const meta = (message.metadata ?? {}) as {
+    reactions?: { emoji: string; by: string }[];
+    deleted?: boolean;
+    edited?: boolean;
+    unsupported?: boolean;
+    wa_sent_at?: string;
+  };
+  // Placeholder antigo do n8n (reação/tipo desconhecido): discreto, sem bolha.
+  if (meta.unsupported || message.text === "[mensagem não suportada]") {
+    return (
+      <div className={cn("flex", outbound ? "justify-end" : "justify-start", "py-0.5")}>
+        <span className="text-[10px] italic text-gray-400 px-2">
+          {message.text === "[mensagem não suportada]" ? "reação ou mensagem sem conteúdo (registro antigo)" : message.text}
+        </span>
+      </div>
+    );
+  }
+  const reactions = meta.reactions ?? [];
+  // Horário real do envio no WhatsApp (a chegada no PMS pode atrasar).
+  const shownAt = meta.wa_sent_at || message.created_at;
   return (
-    <div className={cn("flex flex-col", outbound ? "items-end" : "items-start", grouped ? "mt-0.5" : "mt-2")}>
+    <div className={cn("flex flex-col", outbound ? "items-end" : "items-start", grouped ? "mt-0.5" : "mt-2", reactions.length > 0 && "mb-3")}>
       {!grouped && (
         <span className="text-[10px] text-gray-400 mb-0.5 px-1">{senderLabel(message.sender, message.direction)}</span>
       )}
       <div className={cn(
-        "max-w-[80%] md:max-w-[68%] rounded-2xl px-3.5 py-2 text-sm shadow-sm",
+        "relative max-w-[80%] md:max-w-[68%] rounded-2xl px-3.5 py-2 text-sm shadow-sm",
         outbound
           ? isAi
             ? "bg-amber-50 border border-amber-200 text-amber-900 rounded-br-md"
             : "bg-brand-500 text-white rounded-br-md"
-          : "bg-white border border-gray-200 text-gray-900 rounded-bl-md"
+          : "bg-white border border-gray-200 text-gray-900 rounded-bl-md",
+        meta.deleted && "opacity-60"
       )}>
         {isAi && <span className="flex items-center gap-1 mb-1 text-[9px] uppercase font-bold tracking-wide text-amber-600"><Bot size={11} /> Resposta IA</span>}
+        {meta.deleted && <span className="block mb-1 text-[10px] italic">🚫 Mensagem apagada no WhatsApp</span>}
         {message.media_url && message.message_type !== "text" && (
           <MediaContent
             type={message.message_type}
@@ -508,11 +530,23 @@ function MessageBubble({ message, grouped }: { message: MsgRow; grouped: boolean
             tone={outbound && !isAi ? "sent" : "neutral"}
           />
         )}
-        {message.text && <p className="whitespace-pre-wrap break-words leading-snug">{message.text}</p>}
+        {message.text && <p className={cn("whitespace-pre-wrap break-words leading-snug", meta.deleted && "line-through")}>{message.text}</p>}
         <div className={cn("flex items-center gap-1 justify-end mt-0.5 text-[10px]", outbound ? (isAi ? "text-amber-600" : "text-white/80") : "text-gray-400")}>
-          <span>{new Date(message.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
+          {meta.edited && <span className="italic">editada</span>}
+          <span>{new Date(shownAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
           {outbound && <StatusIcon status={message.status} />}
         </div>
+        {reactions.length > 0 && (
+          <span
+            className={cn(
+              "absolute -bottom-3 flex gap-0.5 rounded-full bg-white px-1.5 py-0.5 text-xs shadow ring-1 ring-gray-200",
+              outbound ? "right-2" : "left-2"
+            )}
+            title={reactions.map((r) => `${r.emoji} ${r.by}`).join(" · ")}
+          >
+            {reactions.map((r, i) => <span key={i}>{r.emoji}</span>)}
+          </span>
+        )}
       </div>
     </div>
   );
