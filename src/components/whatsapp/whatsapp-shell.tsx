@@ -29,7 +29,7 @@ type ConvRow = Database["public"]["Tables"]["whatsapp_conversations"]["Row"] & {
 };
 type MsgRow = Database["public"]["Tables"]["whatsapp_messages"]["Row"];
 
-const SHELL_HEIGHT = "h-[calc(100dvh-12rem)] min-h-[560px]";
+const SHELL_HEIGHT = "h-[calc(100dvh-9.5rem)] min-h-[460px] md:h-[calc(100dvh-12rem)] md:min-h-[560px]";
 
 export function WhatsappShell() {
   const [lines, setLines] = useState<LineRow[]>([]);
@@ -82,9 +82,9 @@ export function WhatsappShell() {
         <div className="flex gap-1 p-1 bg-gray-100/70 rounded-xl">
           {([{ id: "conversas", label: "Conversas", icon: MessageSquare }, { id: "funil", label: "Funil", icon: LayoutGrid }, { id: "reengajar", label: "Reengajar", icon: Sparkles }] as const).map((v) => (
             <button key={v.id} onClick={() => setView(v.id)} aria-pressed={view === v.id}
-              className={cn("px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40 flex items-center gap-1.5",
+              className={cn("px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40 flex items-center gap-1.5",
                 view === v.id ? "bg-white shadow-sm text-brand-600" : "text-gray-500 hover:text-gray-700")}>
-              <v.icon size={13} /> {v.label}
+              <v.icon size={13} className="hidden sm:block" aria-hidden="true" /> {v.label}
             </button>
           ))}
         </div>
