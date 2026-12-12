@@ -241,6 +241,23 @@ export async function restartInstance(instance: string, apiKey?: string): Promis
   }
 }
 
+/**
+ * Desconecta o número da instância (logout). Para voltar, é preciso escanear um novo QR
+ * (connectInstance). A instância continua existindo na Evolution.
+ */
+export async function logoutInstance(instance: string, apiKey?: string): Promise<void> {
+  const cfg = getConfig(instance, apiKey);
+  const res = await fetch(`${cfg.baseUrl}/instance/logout/${cfg.instance}`, {
+    method: "DELETE",
+    headers: { apikey: cfg.apiKey },
+  });
+  if (res.status === 401) throw new Error(EVO_UNAUTHORIZED);
+  if (!res.ok) {
+    const raw = await res.text().catch(() => "");
+    throw new Error(`Evolution logout HTTP ${res.status}: ${raw.slice(0, 200)}`);
+  }
+}
+
 /* ─────────────────────── Inbound media download ─────────────────────── */
 
 export interface EvoMediaBase64 {
