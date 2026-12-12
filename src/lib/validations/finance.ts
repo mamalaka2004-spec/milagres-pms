@@ -62,24 +62,74 @@ const transactionBase = z.object({
     .optional()
     .nullable(),
   recurrence: z
-    .enum(["none", "weekly", "biweekly", "monthly", "quarterly", "semiannual", "yearly"])
+    .enum(["none", "daily", "weekly", "biweekly", "monthly", "quarterly", "semiannual", "yearly"])
     .default("none"),
   property_id: z.string().uuid().optional().nullable(),
   reservation_id: z.string().uuid().optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
+  // v2
+  channel: z.enum(["airbnb", "booking", "direto", "outro"]).optional().nullable(),
+  planned_amount: z.coerce.number().min(0).optional().nullable(),
+  penalty: z.coerce.number().min(0).optional().nullable(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  parent_id: z.string().uuid().optional().nullable(),
+  source: z.string().max(40).optional(),
+  external_ref: z.string().max(120).optional().nullable(),
 });
 
-export const finTransactionSchema = transactionBase;
+/** Repetição (recorrência) ou parcelamento criado junto com o lançamento. */
+export const repeatSchema = z
+  .object({
+    kind: z.enum(["recurring", "installment"]),
+    freq: z.enum(["day", "week", "month", "year"]).default("month"),
+    interval_n: z.coerce.number().int().min(1).max(365).default(1),
+    end_date: dateStr.optional().nullable(),
+    occurrences: z.coerce.number().int().min(2).max(400).optional().nullable(),
+    /** parcelamento: o valor informado é o total (divide) ou o de cada parcela */
+    amount_is: z.enum(["total", "each"]).default("total"),
+  })
+  .refine((r) => r.kind !== "installment" || !!r.occurrences, {
+    path: ["occurrences"],
+    message: "Informe o número de parcelas",
+  });
+
+/** Deduções vinculadas a uma receita (taxa da OTA, comissão, imposto…). */
+export const deductionSchema = z.object({
+  description: z.string().min(1).max(160),
+  amount: z.coerce.number().gt(0),
+  category_id: z.string().uuid().optional().nullable(),
+});
+
+export const finTransactionSchema = transactionBase.extend({
+  repeat: repeatSchema.optional().nullable(),
+  deductions: z.array(deductionSchema).max(10).optional(),
+});
 export type FinTransactionInput = z.infer<typeof finTransactionSchema>;
 
-export const finTransactionUpdateSchema = transactionBase.partial();
+export const finTransactionUpdateSchema = transactionBase.partial().extend({
+  scope: z.enum(["this", "following", "all"]).optional(),
+  deductions: z.array(deductionSchema.extend({ id: z.string().uuid().optional() })).max(10).optional(),
+});
 export type FinTransactionUpdateInput = z.infer<typeof finTransactionUpdateSchema>;
 
+export const finBulkSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(500),
+  action: z.enum(["pay", "unpay", "cancel", "delete", "set_category", "set_property", "set_account"]),
+  date_paid: dateStr.optional(),
+  bank_account_id: z.string().uuid().optional().nullable(),
+  category_id: z.string().uuid().optional().nullable(),
+  property_id: z.string().uuid().optional().nullable(),
+});
+export type FinBulkInput = z.infer<typeof finBulkSchema>;
+
 /** amount (R$) → amount_cents e coerência status × date_paid (usado nas rotas). */
-export function toTransactionRow(data: Partial<FinTransactionInput>) {
-  const { amount, ...rest } = data;
+export function toTransactionRow(data: Partial<FinTransactionInput> & { scope?: unknown }) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { amount, planned_amount, penalty, repeat, deductions, scope, ...rest } = data as Record<string, unknown> & Partial<FinTransactionInput>;
   const row: Record<string, unknown> = { ...rest };
-  if (amount !== undefined) row.amount_cents = Math.round(amount * 100);
+  if (amount !== undefined) row.amount_cents = Math.round(Number(amount) * 100);
+  if (planned_amount !== undefined) row.planned_amount_cents = planned_amount === null ? null : Math.round(Number(planned_amount) * 100);
+  if (penalty !== undefined) row.penalty_cents = penalty === null ? 0 : Math.round(Number(penalty) * 100);
   if (data.status === "paid" && !data.date_paid) {
     row.date_paid = new Date().toISOString().slice(0, 10);
   }
