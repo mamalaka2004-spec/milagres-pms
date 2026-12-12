@@ -31,13 +31,17 @@ Cada linha vive em `whatsapp_lines`:
 
 ### Recomendado: webhook direto da Evolution (sem n8n)
 
-`Evolution → POST /api/webhooks/evolution?secret=<WHATSAPP_WEBHOOK_SECRET>`
+`Evolution → POST /api/webhooks/evolution?secret=<EVOLUTION_WEBHOOK_SECRET>`
+
+`EVOLUTION_WEBHOOK_SECRET` (env da Vercel) é um segredo só desta rota, para não expor o
+`WHATSAPP_WEBHOOK_SECRET` que o n8n usa em outras automações. Se não existir, a rota aceita o
+`WHATSAPP_WEBHOOK_SECRET`. Mínimo de 16 caracteres.
 
 Configuração na instância (Evolution → Webhook):
 
 | campo | valor |
 |---|---|
-| URL | `https://milagres-pms.vercel.app/api/webhooks/evolution?secret=<WHATSAPP_WEBHOOK_SECRET>` |
+| URL | `https://milagres-pms.vercel.app/api/webhooks/evolution?secret=<EVOLUTION_WEBHOOK_SECRET>` |
 | Eventos | `MESSAGES_UPSERT`, `MESSAGES_UPDATE`, `CONNECTION_UPDATE` |
 | Webhook by events | desligado |
 | Base64 | desligado (a mídia é baixada pelo PMS) |

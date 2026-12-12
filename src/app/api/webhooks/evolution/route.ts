@@ -9,7 +9,8 @@ import { apiSuccess, apiError, apiServerError } from "@/lib/api/response";
 
 /**
  * Webhook DIRETO da Evolution (sem n8n). Configure na instância:
- *   URL:     https://milagres-pms.vercel.app/api/webhooks/evolution?secret=<WHATSAPP_WEBHOOK_SECRET>
+ *   URL:     https://milagres-pms.vercel.app/api/webhooks/evolution?secret=<EVOLUTION_WEBHOOK_SECRET>
+ *   (EVOLUTION_WEBHOOK_SECRET é um segredo só desta rota; se não existir, vale o WHATSAPP_WEBHOOK_SECRET)
  *   Eventos: MESSAGES_UPSERT, MESSAGES_UPDATE, CONNECTION_UPDATE
  *   "Webhook by events": desligado · "Base64": desligado
  *
@@ -67,10 +68,12 @@ function toDate(ts: unknown): Date | null {
 
 export async function POST(request: NextRequest) {
   try {
-    const expected = process.env.WHATSAPP_WEBHOOK_SECRET;
-    if (!expected) return apiError("Webhook not configured", 503);
+    const accepted = [process.env.EVOLUTION_WEBHOOK_SECRET, process.env.WHATSAPP_WEBHOOK_SECRET].filter(
+      (v): v is string => !!v && v.length >= 16,
+    );
+    if (accepted.length === 0) return apiError("Webhook not configured", 503);
     const provided = request.nextUrl.searchParams.get("secret") || request.headers.get("x-webhook-secret") || "";
-    if (!safeEqual(provided, expected)) return apiError("Forbidden", 403);
+    if (!accepted.some((exp) => safeEqual(provided, exp))) return apiError("Forbidden", 403);
 
     const body = (await request.json().catch(() => null)) as Record<string, any> | null;
     if (!body) return apiError("JSON inválido", 400);
