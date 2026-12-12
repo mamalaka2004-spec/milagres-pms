@@ -259,28 +259,32 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
           </div>
         ) : (
           <div className="space-y-3">
+            {status?.pairingCode && (
+              <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3 text-center space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">Está no mesmo celular do número?</div>
+                <div className="inline-flex items-center gap-1 font-mono text-xl font-bold tracking-[0.2em] text-gray-900">
+                  {status.pairingCode}
+                  <CopyButton text={status.pairingCode} label="Copiar código" />
+                </div>
+                <p className="text-[11px] text-gray-600">
+                  WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar um aparelho</strong> →{" "}
+                  <strong>Conectar com número de telefone</strong> e digite o código.
+                </p>
+              </div>
+            )}
             <p className="text-xs text-gray-500 text-center">
-              Abra o WhatsApp no celular → <strong>Aparelhos conectados</strong> → <strong>Conectar um aparelho</strong> e escaneie o QR.
+              {status?.pairingCode ? "Ou, de outro aparelho: " : ""}abra o WhatsApp no celular → <strong>Aparelhos conectados</strong> → <strong>Conectar um aparelho</strong> e escaneie o QR.
             </p>
             <div className="flex justify-center">
               {status?.qr ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={status.qr} alt="QR code para conectar o WhatsApp" className="w-56 h-56 rounded-lg border border-gray-200" />
+                <img src={status.qr} alt="QR code para conectar o WhatsApp" className="w-48 h-48 sm:w-56 sm:h-56 rounded-lg border border-gray-200" />
               ) : (
                 <div className="w-56 h-56 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-400 text-xs text-center p-4">
                   Gerando QR… se não aparecer, toque em "Atualizar QR".
                 </div>
               )}
             </div>
-            {status?.pairingCode && (
-              <div className="text-center text-xs text-gray-600">
-                Ou use o código de pareamento:
-                <span className="inline-flex items-center gap-1 ml-1 font-mono font-semibold text-gray-900">
-                  {status.pairingCode}
-                  <CopyButton text={status.pairingCode} label="Copiar código" />
-                </span>
-              </div>
-            )}
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
               <Loader2 size={11} className="animate-spin" aria-hidden="true" /> aguardando leitura… atualiza sozinho
             </div>
