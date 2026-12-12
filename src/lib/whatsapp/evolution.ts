@@ -198,9 +198,13 @@ export async function getConnectionState(instance: string, apiKey?: string): Pro
 }
 
 /** Ask the instance to (re)connect, returning the QR/pairing payload. Throws EVO_UNAUTHORIZED on 401. */
-export async function connectInstance(instance: string, apiKey?: string): Promise<EvoConnection> {
+export async function connectInstance(instance: string, apiKey?: string, number?: string): Promise<EvoConnection> {
   const cfg = getConfig(instance, apiKey);
-  const res = await fetch(`${cfg.baseUrl}/instance/connect/${cfg.instance}`, {
+  // Com o número, a Evolution também devolve um código de pareamento (8 caracteres): serve
+  // para conectar no MESMO celular, sem escanear QR (WhatsApp → Aparelhos conectados →
+  // Conectar um aparelho → "Conectar com número de telefone").
+  const qs = number ? `?number=${normalizePhone(number)}` : "";
+  const res = await fetch(`${cfg.baseUrl}/instance/connect/${cfg.instance}${qs}`, {
     headers: { apikey: cfg.apiKey },
   });
   if (res.status === 401) throw new Error(EVO_UNAUTHORIZED);

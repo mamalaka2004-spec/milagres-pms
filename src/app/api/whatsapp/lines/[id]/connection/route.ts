@@ -43,7 +43,7 @@ export async function GET(request: NextRequest, { params }: Params) {
         return apiSuccess({ authorized: true, connected: state === "open", state });
       }
       // Disconnected and the user asked to (re)connect → fetch a fresh QR / pairing code.
-      const conn = await connectInstance(line.provider_instance, key);
+      const conn = await connectInstance(line.provider_instance, key, line.phone);
       return apiSuccess({
         authorized: true,
         connected: conn.state === "open",

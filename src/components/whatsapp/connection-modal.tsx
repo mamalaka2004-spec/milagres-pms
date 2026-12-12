@@ -184,7 +184,7 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
             <div className="text-xs text-emerald-600">A linha está ativa e pronta para enviar/receber.</div>
           </div>
           {!confirmLogout ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 onClick={() => runAction("restart")}
                 disabled={action !== null}
@@ -259,28 +259,32 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
           </div>
         ) : (
           <div className="space-y-3">
+            {status?.pairingCode && (
+              <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3 text-center space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">Está no mesmo celular do número?</div>
+                <div className="inline-flex items-center gap-1 font-mono text-xl font-bold tracking-[0.2em] text-gray-900">
+                  {status.pairingCode}
+                  <CopyButton text={status.pairingCode} label="Copiar código" />
+                </div>
+                <p className="text-[11px] text-gray-600">
+                  WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar um aparelho</strong> →{" "}
+                  <strong>Conectar com número de telefone</strong> e digite o código.
+                </p>
+              </div>
+            )}
             <p className="text-xs text-gray-500 text-center">
-              Abra o WhatsApp no celular → <strong>Aparelhos conectados</strong> → <strong>Conectar um aparelho</strong> e escaneie o QR.
+              {status?.pairingCode ? "Ou, de outro aparelho: " : ""}abra o WhatsApp no celular → <strong>Aparelhos conectados</strong> → <strong>Conectar um aparelho</strong> e escaneie o QR.
             </p>
             <div className="flex justify-center">
               {status?.qr ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={status.qr} alt="QR code para conectar o WhatsApp" className="w-56 h-56 rounded-lg border border-gray-200" />
+                <img src={status.qr} alt="QR code para conectar o WhatsApp" className="w-48 h-48 sm:w-56 sm:h-56 rounded-lg border border-gray-200" />
               ) : (
                 <div className="w-56 h-56 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-400 text-xs text-center p-4">
                   Gerando QR… se não aparecer, toque em "Atualizar QR".
                 </div>
               )}
             </div>
-            {status?.pairingCode && (
-              <div className="text-center text-xs text-gray-600">
-                Ou use o código de pareamento:
-                <span className="inline-flex items-center gap-1 ml-1 font-mono font-semibold text-gray-900">
-                  {status.pairingCode}
-                  <CopyButton text={status.pairingCode} label="Copiar código" />
-                </span>
-              </div>
-            )}
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
               <Loader2 size={11} className="animate-spin" aria-hidden="true" /> aguardando leitura… atualiza sozinho
             </div>
@@ -313,8 +317,8 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
 
 function Modal({ onClose, title, children }: { onClose: () => void; title: string; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/40 backdrop-blur-sm">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl shadow-xl w-full sm:max-w-md max-h-[92dvh] flex flex-col pb-[env(safe-area-inset-bottom)]">
         <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
           <h3 className="font-semibold text-sm text-gray-900">{title}</h3>
           <button onClick={onClose} aria-label="Fechar" className="text-gray-400 hover:text-gray-600 p-1 rounded hover:bg-gray-100 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40">
@@ -365,7 +369,7 @@ export function ConnectionPill({ line }: { line: LineRow }) {
       <button
         onClick={() => setOpen(true)}
         title="Conexão do WhatsApp: reiniciar, desconectar ou conectar por QR"
-        className="ml-auto inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40"
+        className="ml-auto shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40"
       >
         <span className={cn("inline-block w-2 h-2 rounded-full", ui.dot)} />
         <span className={ui.text}>{status ? (ui.label === "—" ? "Conexão" : ui.label) : "Conexão"}</span>
