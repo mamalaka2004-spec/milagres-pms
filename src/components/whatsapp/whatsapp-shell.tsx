@@ -14,6 +14,7 @@ import { ContactPanel } from "@/components/whatsapp/contact-panel";
 import { AiBanner, AiControl, type AiConvFields } from "@/components/whatsapp/ai-control";
 import { SiteVisitLink } from "@/components/whatsapp/site-visit-link";
 import { ReengagePanel } from "@/components/whatsapp/reengage-panel";
+import { ConnectionPill } from "@/components/whatsapp/connection-modal";
 import { FunnelBoard } from "@/components/funnel/funnel-board";
 import { api, formatTime } from "@/lib/chat/utils";
 import { Avatar } from "@/components/chat/avatar";
@@ -90,6 +91,7 @@ export function WhatsappShell() {
         {lines.length > 1 && (
           <LinePicker lines={lines} activeId={activeLine.id} onSelect={setActiveLineId} />
         )}
+        <ConnectionPill key={activeLine.id} line={activeLine} />
       </div>
       {view === "reengajar" ? (
         <ReengagePanel onOpenConversation={(id) => { setFocusConvId(id); setView("conversas"); }} />
