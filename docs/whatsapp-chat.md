@@ -60,6 +60,21 @@ Configuração na instância (Evolution → Webhook):
 - `CONNECTION_UPDATE` registra quedas/reconexões da instância nos logs (`[evolution-webhook] conexão …`).
 - `MESSAGES_UPDATE` atualiza entregue/lido (mesma lógica de `src/lib/whatsapp/status.ts`).
 
+### Vigia da entrega (reinício automático)
+
+A sessão da Evolution às vezes fica "conectada" mas para de entregar mensagens (elas chegam
+em lotes, horas depois). `src/lib/whatsapp/watchdog.ts` reinicia a instância sozinho
+(`POST /instance/restart/{instância}`, o mesmo botão Restart do painel — não pede QR):
+
+- **reativo** (webhook): mensagens com atraso > 10 min em pelo menos 2 conversas nos últimos
+  5 min → reinicia e notifica a equipe;
+- **preventivo** (worker `ai-tick`, 1/min): das 7h às 23h, 30 min sem nenhuma mensagem pelo
+  webhook → reinicia sem notificar.
+
+Intervalo mínimo entre reinícios: 20 min (30 no preventivo), em `whatsapp_lines.last_restart_at`.
+Só vale para linhas que receberam mensagem pelo webhook direto nas últimas 24 h.
+Nos logs da Vercel: `[watchdog] instância … reiniciada: …`.
+
 ### Legado: via n8n
 
 `Evolution (MESSAGES_UPSERT) → n8n "MILAGRES - WhatsApp Reservas - Inbound" →
