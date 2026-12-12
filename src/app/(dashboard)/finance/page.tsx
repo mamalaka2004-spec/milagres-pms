@@ -37,12 +37,13 @@ export default async function FinancePage({ searchParams }: PageProps) {
         <div>
           <h1 className="text-xl lg:text-2xl font-bold text-gray-900">Financeiro</h1>
           <p className="text-xs text-gray-500">
-            Fluxo de caixa, entradas e saídas, transferências e contas
+            Contas a pagar e a receber, lançamentos, DRE por imóvel e fluxo de caixa
           </p>
         </div>
       </div>
       <FinanceShell
         initialTab={params.tab}
+        canEdit={user.role === "admin" || user.role === "manager"}
         overviewSlot={<ReservationsOverview companyId={user.company_id} range={range} />}
       />
     </div>
