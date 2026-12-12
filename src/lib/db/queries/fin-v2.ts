@@ -37,10 +37,42 @@ export const TX_SELECT_V2 = `
   category:fin_categories (id, name, parent_id),
   cost_center:cost_centers (id, name),
   bank_account:bank_accounts (id, name),
-  property:properties (id, name),
-  series:fin_series (id, kind, freq, interval_n, occurrences, end_date),
-  children:fin_transactions!fin_transactions_parent_id_fkey (id, amount_cents, description, category_id, status)
+  property:properties (id, name)
 `;
+
+/**
+ * Série e deduções (filhas) são buscadas à parte e anexadas em memória:
+ * o embed self-join/fin_series via PostgREST falhava (PGRST200) em produção.
+ */
+async function attachRelations<T extends FinTransaction>(rows: T[]): Promise<T[]> {
+  if (!rows.length) return rows;
+  const ids = rows.map((r) => r.id);
+  const seriesIds = Array.from(new Set(rows.map((r) => (r as any).series_id).filter(Boolean)));
+  const [kidsRes, seriesRes] = await Promise.all([
+    (db().from("fin_transactions") as any)
+      .select("id, parent_id, amount_cents, description, category_id, status")
+      .in("parent_id", ids),
+    seriesIds.length
+      ? (db().from("fin_series") as any)
+          .select("id, kind, freq, interval_n, occurrences, end_date")
+          .in("id", seriesIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (kidsRes.error) throw kidsRes.error;
+  if (seriesRes.error) throw seriesRes.error;
+  const kids = new Map<string, any[]>();
+  for (const k of kidsRes.data || []) {
+    const arr = kids.get(k.parent_id) || [];
+    arr.push(k);
+    kids.set(k.parent_id, arr);
+  }
+  const series = new Map<string, any>((seriesRes.data || []).map((s: any) => [s.id, s]));
+  return rows.map((r) => ({
+    ...r,
+    children: kids.get(r.id) || [],
+    series: (r as any).series_id ? series.get((r as any).series_id) ?? null : null,
+  }));
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -110,7 +142,7 @@ export async function listTransactionsV2(companyId: string, f: FinListFilters = 
   }
   const { data, error } = await q;
   if (error) throw error;
-  return (data as FinTransaction[]) || [];
+  return attachRelations((data as FinTransaction[]) || []);
 }
 
 export async function getTransaction(companyId: string, id: string): Promise<FinTransaction | null> {
@@ -120,7 +152,9 @@ export async function getTransaction(companyId: string, id: string): Promise<Fin
     .eq("id", id)
     .maybeSingle();
   if (error) throw error;
-  return (data as FinTransaction | null) ?? null;
+  if (!data) return null;
+  const [withRel] = await attachRelations([data as FinTransaction]);
+  return withRel;
 }
 
 // ─── Criação (com série e deduções) ──────────────────────────────────────────
