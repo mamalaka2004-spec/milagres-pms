@@ -8,6 +8,7 @@ import { toFile } from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { getOpenAI } from "@/lib/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isLegacyPlaceholder } from "@/lib/whatsapp/decode";
 import { siteKnowledge } from "./knowledge";
 import { withSiteCode } from "./bridge";
 import { nowLabel, todayISO, type Behavior } from "./behavior";
@@ -74,11 +75,20 @@ export interface RunOutput {
   tokens: number;
 }
 
+/**
+ * false = não é conteúdo da conversa: placeholder antigo do n8n (reação/tipo
+ * desconhecido), tipo não suportado ou mensagem apagada. Fica fora do contexto da IA.
+ */
+export function isContent(m: Pick<HistMsg, "text" | "metadata">): boolean {
+  return !(isLegacyPlaceholder(m.text) || m.metadata?.unsupported || m.metadata?.deleted);
+}
+
 /** Descreve a mensagem para o modelo (texto, mídia, transcrição de áudio). */
 export function describe(m: HistMsg): string {
   const t = (m.text ?? "").trim();
   switch (m.message_type) {
     case "image":
+      if (m.metadata?.kind === "sticker") return "[enviou uma figurinha]";
       return `[enviou uma imagem${t ? ` com a legenda: "${t}"` : ""}]`;
     case "document":
       return `[enviou um documento${m.file_name ? ` (${m.file_name})` : ""}${t ? `: "${t}"` : ""}]`;
@@ -97,6 +107,9 @@ function toChat(history: HistMsg[]): ChatCompletionMessageParam[] {
   const out: ChatCompletionMessageParam[] = [];
   for (const m of history) {
     if (m.message_type === "status") continue;
+    // Placeholders antigos do n8n (reação/tipo desconhecido) e mensagens apagadas não
+    // são conteúdo: se entrarem no contexto, a IA responde "não consegui visualizar".
+    if (!isContent(m)) continue;
     if (m.direction === "inbound") {
       out.push({ role: "user", content: describe(m) });
     } else if (m.sender === "ai") {
@@ -288,7 +301,7 @@ export async function transcribePending(history: HistMsg[]): Promise<void> {
 
 /** Resumo factual das mensagens antigas (para conversas longas). */
 export async function summarize(model: string, older: HistMsg[], previous?: string | null): Promise<string> {
-  const lines = older.map((m) => {
+  const lines = older.filter(isContent).map((m) => {
     const who = m.direction === "inbound" ? "Contato" : m.sender === "ai" ? "Mila (IA)" : m.sender === "system" ? "Nota" : "Equipe";
     return `${who}: ${describe(m).slice(0, 500)}`;
   });

@@ -29,14 +29,51 @@ Cada linha vive em `whatsapp_lines`:
 
 ## Entrada (inbound)
 
+### Recomendado: webhook direto da Evolution (sem n8n)
+
+`Evolution → POST /api/webhooks/evolution?secret=<EVOLUTION_WEBHOOK_SECRET>`
+
+`EVOLUTION_WEBHOOK_SECRET` (env da Vercel) é um segredo só desta rota, para não expor o
+`WHATSAPP_WEBHOOK_SECRET` que o n8n usa em outras automações. Se não existir, a rota aceita o
+`WHATSAPP_WEBHOOK_SECRET`. Mínimo de 16 caracteres.
+
+Configuração na instância (Evolution → Webhook):
+
+| campo | valor |
+|---|---|
+| URL | `https://milagres-pms.vercel.app/api/webhooks/evolution?secret=<EVOLUTION_WEBHOOK_SECRET>` |
+| Eventos | `MESSAGES_UPSERT`, `MESSAGES_UPDATE`, `CONNECTION_UPDATE` |
+| Webhook by events | desligado |
+| Base64 | desligado (a mídia é baixada pelo PMS) |
+
+- A linha é encontrada pelo nome da instância (`provider_instance`).
+- O envelope cru (`data.message`) é decodificado em `src/lib/whatsapp/decode.ts`:
+  - **reação** → vai para `metadata.reactions` da mensagem original (não vira mensagem nova, não aciona a IA);
+  - **apagada** → `metadata.deleted` na original; **editada** → atualiza o texto (`metadata.edited`, `original_text`);
+  - **localização / contato / enquete / resposta de botão** → texto legível;
+  - **figurinha** → imagem registrada, sem acionar a IA;
+  - **documento com legenda, visualização única, efêmera** → desembrulhadas;
+  - **álbum, votos, sincronização** → ignorados;
+  - **tipo novo** → nota "tipo ainda não suportado: X", sem acionar a IA.
+- `metadata.wa_type` guarda o tipo original; `metadata.wa_sent_at` a hora real do envio e
+  `metadata.lag_s` o atraso até chegar no PMS (> 5 min gera `console.warn` nos logs da Vercel).
+- `CONNECTION_UPDATE` registra quedas/reconexões da instância nos logs (`[evolution-webhook] conexão …`).
+- `MESSAGES_UPDATE` atualiza entregue/lido (mesma lógica de `src/lib/whatsapp/status.ts`).
+
+### Legado: via n8n
+
 `Evolution (MESSAGES_UPSERT) → n8n "MILAGRES - WhatsApp Reservas - Inbound" →
 POST /api/webhooks/whatsapp/inbound` (autenticado por `x-webhook-secret`).
 
-- O webhook do Evolution deve assinar **apenas `MESSAGES_UPSERT`**. `MESSAGES_UPDATE`
-  não é tratado e gera mensagens "[mensagem não suportada]" (o nó Transform tem um
-  guard que ignora eventos ≠ `messages.upsert`).
-- O nó Transform monta `{ line_phone, contact_phone, text, ... }`. Para contatos
-  `@lid` (ver abaixo), `contact_phone` fica sendo os dígitos do LID.
+- O nó Transform monta `{ line_phone, contact_phone, text, ... }`. Tipos que ele não conhece
+  chegam como `"[mensagem não suportada]"`: o PMS grava como nota discreta, **sem notificar e
+  sem acionar a IA**.
+- Se mantiver o n8n, envie também `raw_message: {{$json.body.data.message}}` e
+  `raw_type: {{$json.body.data.messageType}}`: com isso o PMS decodifica tudo como no webhook direto.
+- Nunca deixe os dois caminhos ligados ao mesmo tempo para a mesma instância (o dedup por
+  `external_id` evita duplicar, mas a mídia seria baixada duas vezes).
+
+Os dois caminhos usam o mesmo processamento: `src/lib/whatsapp/inbound.ts` (`processInbound`).
 
 ## Saída (outbound) — envio direto via Evolution
 

@@ -10,7 +10,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayISO, TZ } from "./behavior";
 import { SITE_URL } from "./knowledge";
-import { DEFAULT_MODEL, describe, humanize, type HistMsg } from "./runtime";
+import { DEFAULT_MODEL, describe, humanize, type HistMsg, isContent } from "./runtime";
 import { getOpenAI } from "@/lib/ai/client";
 import { PROPS } from "./reengage";
 import { langFromPhone, langHint } from "./language";
@@ -214,7 +214,7 @@ async function transcriptOf(convId: string) {
     .eq("conversation_id", convId)
     .order("created_at", { ascending: false })
     .limit(40);
-  const hist = ((rows ?? []) as HistMsg[]).reverse();
+  const hist = ((rows ?? []) as HistMsg[]).reverse().filter(isContent);
   const when = (s: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(s));
   return hist
     .map((m) => `[${when(m.created_at)}] ${m.direction === "inbound" ? "Contato" : m.sender === "ai" ? "Mila" : m.sender === "system" ? "Nota" : "Equipe"}: ${describe(m).slice(0, 300)}`)
