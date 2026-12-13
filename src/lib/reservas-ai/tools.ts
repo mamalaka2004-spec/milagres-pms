@@ -9,11 +9,14 @@ import { getGuide, listGuides, resolveGuestByPhone, searchKb } from "@/lib/db/qu
 import { pageLink, SITE_URL, siteAvailability } from "./knowledge";
 import { todayISO } from "./behavior";
 
-export const HANDOFF_REASONS = ["valor", "reserva", "comprovante", "acesso", "problema", "reclamacao", "excecao", "pedido", "duvida", "venda", "outro"] as const;
+export const HANDOFF_REASONS = [
+  "valor", "reserva", "comprovante", "acesso", "problema", "reclamacao", "excecao", "pedido", "duvida", "venda",
+  "proposta", "condicoes", "visita", "rentabilidade", "documentacao", "outro",
+] as const;
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
 
 export interface Profile {
-  tipo?: "lead" | "diz_ter_reserva" | "hospede_confirmado" | "hospedado" | "pos_estadia" | "outro";
+  tipo?: "lead" | "diz_ter_reserva" | "hospede_confirmado" | "hospedado" | "pos_estadia" | "comprador" | "outro";
   origem?: "direto" | "indicacao" | "instagram" | "site_mila" | "airbnb" | "booking" | "google" | "outro";
   indicado_por?: string;
   nome?: string;
@@ -31,7 +34,20 @@ export interface Profile {
   fotos_enviadas?: string[];
   handoff?: { motivo: HandoffReason; resumo: string; em: string };
   retomada_em?: string;
+  // ── Vendas (BANT) ──
+  /** uso_proprio | segunda_residencia | investimento | misto */
+  objetivo?: string;
+  faixa_valor?: string;
+  /** a_vista | financiamento | permuta | a_definir */
+  forma_pagamento?: string;
+  /** Quem decide junto (cônjuge, sócio...) ou "sozinho". */
+  decisor?: string;
+  prazo?: string;
+  conhece_regiao?: boolean;
+  quer_visita?: boolean;
 }
+
+export type Persona = "reservas" | "vendas";
 
 export interface ToolCtx {
   companyId: string;
@@ -43,6 +59,7 @@ export interface ToolCtx {
   /** Fotos para enviar antes do texto (ferramenta enviar_fotos). */
   media?: { url: string; caption: string }[];
   dryRun?: boolean;
+  persona?: Persona;
 }
 
 type Handler = (args: Record<string, any>, ctx: ToolCtx) => Promise<unknown>;
@@ -86,7 +103,8 @@ const enviarFotos: Handler = async (a, ctx) => {
   if (ja.includes(slug)) return { aviso: "Você já mandou fotos desta hospedagem nesta conversa. Não reenvie; mande o link da página se a pessoa quiser ver mais." };
   if ((ctx.media?.length ?? 0) >= 3) return { aviso: "Já há fotos nesta resposta. Mande as outras só se a pessoa pedir." };
   const n = Math.min(3, Math.max(1, Number(a.quantidade) || 3));
-  const res = await fetch(`${SITE_URL}/api/agente/fotos?slug=${slug}&n=${n}`, { signal: AbortSignal.timeout(6000) });
+  const modo = ctx.persona === "vendas" ? "&modo=vendas" : "";
+  const res = await fetch(`${SITE_URL}/api/agente/fotos?slug=${slug}&n=${n}${modo}`, { signal: AbortSignal.timeout(6000) });
   if (!res.ok) return { erro: "não consegui pegar as fotos agora; mande o link da página" };
   const d = (await res.json()) as { nome: string; fotos: { url: string; alt: string }[]; video: string; pagina: string };
   ctx.media = [
@@ -107,6 +125,7 @@ const registrarPerfil: Handler = async (a, ctx) => {
   const allowed: (keyof Profile)[] = [
     "tipo", "origem", "indicado_por", "nome", "email", "checkin", "checkout", "adultos", "criancas", "pet",
     "imoveis_interesse", "aguardando_comprovante", "nao_contatar", "observacao",
+    "objetivo", "faixa_valor", "forma_pagamento", "decisor", "prazo", "conhece_regiao", "quer_visita",
   ];
   for (const k of allowed) {
     if (a[k] === undefined || a[k] === null || a[k] === "") continue;
@@ -253,7 +272,7 @@ const HANDLERS: Record<string, Handler> = {
 
 export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Promise<unknown> {
   const h = HANDLERS[name];
-  if (!h) return { erro: "ferramenta desconhecida" };
+  if (!h || !toolAllowed(name, ctx.persona)) return { erro: "ferramenta desconhecida" };
   let args: Record<string, any> = {};
   try {
     args = JSON.parse(rawArgs || "{}");
@@ -344,3 +363,60 @@ export const TOOL_DEFS = [
     ["motivo", "resumo"]
   ),
 ];
+
+const SALE_SLUGS = ["tamona-07", "tamona-18", "cotinguiba-08", "duplex-kanui-116", "villa-green", "cobertura-mar-bella", "cobertura-rota-206"];
+
+/** Ferramentas da Mila de Vendas (linha de Vendas): sem agenda, reserva nem guia de hóspede. */
+export const TOOL_DEFS_VENDAS = [
+  fn(
+    "enviar_fotos",
+    "Envia 2 ou 3 fotos de um imóvel à venda dentro da conversa, antes da sua mensagem, e devolve o link do vídeo tour e da página de vendas. Use quando a pessoa mostrar interesse num imóvel específico ou pedir fotos; uma vez por imóvel.",
+    {
+      imovel: { type: "string", enum: SALE_SLUGS },
+      quantidade: { type: "integer", description: "1 a 3 fotos (padrão 3)" },
+    },
+    ["imovel"]
+  ),
+  fn(
+    "registrar_perfil",
+    "Guarda o que você descobriu sobre o comprador (BANT: objetivo, faixa de valor, forma de pagamento, quem decide, prazo) e o interesse. Registre só o que a pessoa disse ou as ferramentas mostraram. Não comente com a pessoa.",
+    {
+      tipo: { type: "string", enum: ["comprador", "lead", "outro"], description: "comprador = quer comprar/investir" },
+      origem: { type: "string", enum: ["direto", "indicacao", "instagram", "site_mila", "google", "outro"] },
+      indicado_por: { type: "string" },
+      nome: { type: "string" },
+      email: { type: "string" },
+      objetivo: { type: "string", enum: ["uso_proprio", "segunda_residencia", "investimento", "misto"] },
+      faixa_valor: { type: "string", description: "Como a pessoa disse, ex.: até R$ 1,5 milhão" },
+      forma_pagamento: { type: "string", enum: ["a_vista", "financiamento", "permuta", "a_definir"] },
+      decisor: { type: "string", description: "sozinho, ou com quem decide junto (cônjuge, sócio, família)" },
+      prazo: { type: "string", description: "Quando pretende comprar, como a pessoa disse" },
+      conhece_regiao: { type: "boolean" },
+      quer_visita: { type: "boolean" },
+      imoveis_interesse: { type: "array", items: { type: "string" } },
+      nao_contatar: { type: "boolean", description: "true se a pessoa pediu para não receber mensagens" },
+      observacao: { type: "string" },
+    }
+  ),
+  fn(
+    "consultar_conversa_site",
+    "Lê a conversa que a pessoa teve com a Mila no site (pelo código da conversa citado na mensagem ou pelo telefone). Use quando a pessoa disser que veio do site, falar da Mila ou a mensagem trouxer \"Código da conversa\".",
+    { codigo: { type: "string", description: "Código da conversa, se aparecer na mensagem" } }
+  ),
+  fn(
+    "transferir_para_equipe",
+    "Passa a conversa para o time comercial e pausa a IA. Use quando a pessoa quiser avançar: proposta, condições de pagamento, visita, histórico de ocupação/rentabilidade, documentação, falar com alguém, ou dúvida que a base não responde.",
+    {
+      motivo: { type: "string", enum: ["venda", "proposta", "condicoes", "visita", "rentabilidade", "documentacao", "pedido", "duvida", "outro"] },
+      resumo: {
+        type: "string",
+        description: "Resumo para o time: nome, objetivo, faixa de valor e forma de pagamento, quem decide, prazo, imóveis de interesse e o que a pessoa pediu.",
+      },
+    },
+    ["motivo", "resumo"]
+  ),
+];
+
+export const toolDefsFor = (persona?: Persona) => (persona === "vendas" ? TOOL_DEFS_VENDAS : TOOL_DEFS);
+const VENDAS_TOOLS = new Set(["enviar_fotos", "registrar_perfil", "consultar_conversa_site", "transferir_para_equipe"]);
+export const toolAllowed = (name: string, persona?: Persona) => persona !== "vendas" || VENDAS_TOOLS.has(name);

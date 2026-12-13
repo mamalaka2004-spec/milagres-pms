@@ -320,7 +320,7 @@ export async function processReply(convId: string): Promise<string> {
     await applyHandoff(conv, behavior, profile, out.handoff);
     return `respondeu e passou para a equipe (${out.handoff.motivo})`;
   }
-  const isLead = !profile.tipo || profile.tipo === "lead";
+  const isLead = !profile.tipo || profile.tipo === "lead" || profile.tipo === "comprador";
   const followup =
     behavior.followup.enabled && behavior.followup.max > 0 && isLead && !profile.nao_contatar
       ? iso(nextInWindow(addH(behavior.followup.first_after_hours), behavior.followup.window_start, behavior.followup.window_end))
@@ -339,7 +339,7 @@ export async function processFollowup(convId: string): Promise<string> {
   if (!conv.ai_active || !line.ai_enabled || conv.status !== "open") return "IA desligada";
   if (!(await masterOn(conv.company_id))) return "IA desligada no geral";
   const profile: Profile = conv.ai_profile ?? {};
-  if (profile.nao_contatar || (profile.tipo && profile.tipo !== "lead")) return "não é lead ou pediu para não contatar";
+  if (profile.nao_contatar || (profile.tipo && profile.tipo !== "lead" && profile.tipo !== "comprador")) return "não é lead ou pediu para não contatar";
   const n = (conv.ai_followup_count ?? 0) + 1;
   if (n > behavior.followup.max) return "limite de follow-ups";
 

@@ -9,11 +9,12 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { getOpenAI } from "@/lib/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isLegacyPlaceholder } from "@/lib/whatsapp/decode";
-import { siteKnowledge } from "./knowledge";
+import { siteKnowledge, siteSalesKnowledge } from "./knowledge";
 import { withSiteCode } from "./bridge";
 import { nowLabel, todayISO, type Behavior } from "./behavior";
 import { FOLLOWUP_INSTRUCTIONS, RESERVAS_PROMPT } from "./prompt";
-import { runTool, TOOL_DEFS, type HandoffReason, type Profile, type ToolCtx } from "./tools";
+import { VENDAS_FOLLOWUP, VENDAS_PROMPT } from "./prompt-vendas";
+import { runTool, toolDefsFor, type HandoffReason, type Persona, type Profile, type ToolCtx } from "./tools";
 
 /** "Bom dia" / "Boa tarde" / "Boa noite" pelo horário de Alagoas. */
 function greeting(now = new Date()) {
@@ -39,6 +40,8 @@ export interface HistMsg {
 
 export interface AgentLike {
   system_prompt?: string | null;
+  /** reservas (padrão) | vendas: define prompt padrão, base e ferramentas. */
+  persona?: string | null;
   model?: string | null;
   max_tokens?: number | null;
 }
@@ -157,7 +160,7 @@ export function balloons(text: string): string[] {
   return [parts[0], parts[1], parts.slice(2).join("\n\n")];
 }
 
-async function complete(model: string, messages: ChatCompletionMessageParam[], withTools: boolean, maxTokens?: number | null) {
+async function complete(model: string, messages: ChatCompletionMessageParam[], withTools: boolean, maxTokens?: number | null, persona?: Persona) {
   const openai = getOpenAI();
   const body: any = { model, messages };
   if (isReasoning(model)) {
@@ -169,7 +172,7 @@ async function complete(model: string, messages: ChatCompletionMessageParam[], w
     body.max_tokens = maxTokens ?? 600;
   }
   if (withTools) {
-    body.tools = TOOL_DEFS;
+    body.tools = toolDefsFor(persona);
     body.tool_choice = "auto";
   }
   return openai.chat.completions.create(body);
@@ -177,8 +180,10 @@ async function complete(model: string, messages: ChatCompletionMessageParam[], w
 
 export async function runAgent(input: RunInput): Promise<RunOutput> {
   const model = input.agent.model && input.agent.model !== "gpt-4o" ? input.agent.model : DEFAULT_MODEL;
-  const base = await siteKnowledge();
-  const persona = input.agent.system_prompt?.trim() || RESERVAS_PROMPT;
+  const kind: Persona = input.agent.persona === "vendas" ? "vendas" : "reservas";
+  const vendas = kind === "vendas";
+  const base = vendas ? await siteSalesKnowledge() : await siteKnowledge();
+  const persona = input.agent.system_prompt?.trim() || (vendas ? VENDAS_PROMPT : RESERVAS_PROMPT);
   const ctxLines = [
     `Cumprimento certo agora, se for cumprimentar: "${greeting()}" (mesmo que a pessoa tenha usado outro).`,
     `Agora: ${nowLabel()} (horário de Alagoas). Hoje é ${todayISO()} (ano-mês-dia). Datas sem ano são SEMPRE a próxima ocorrência a partir de hoje, mesmo que a conversa tenha falado de outro ano antes (ex.: em dezembro, "29/12 a 02/01" é o Réveillon deste ano). Na dúvida, confirme o ano com a pessoa.`,
@@ -201,12 +206,17 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
     {
       role: "system",
       content: base
-        ? `--- Base de conhecimento (site oficial; é a sua única fonte sobre as hospedagens e a região) ---\n${base}`
-        : "--- Base de conhecimento indisponível agora --- Não responda sobre hospedagens ou região: diga que a equipe confirma e passe para a equipe (motivo duvida).",
+        ? vendas
+          ? `--- Base de conhecimento (imóveis à venda, site oficial; é a sua única fonte sobre os imóveis, valores e a região) ---\n${base}`
+          : `--- Base de conhecimento (site oficial; é a sua única fonte sobre as hospedagens e a região) ---\n${base}`
+        : vendas
+          ? "--- Base de conhecimento indisponível agora --- Não informe valores nem detalhes dos imóveis: diga que o time comercial confirma e passe para o time (motivo duvida)."
+          : "--- Base de conhecimento indisponível agora --- Não responda sobre hospedagens ou região: diga que a equipe confirma e passe para a equipe (motivo duvida).",
     },
     ...toChat(input.history),
   ];
-  if (input.mode === "followup") messages.push({ role: "system", content: FOLLOWUP_INSTRUCTIONS(input.followupNumber ?? 1) });
+  if (input.mode === "followup")
+    messages.push({ role: "system", content: (vendas ? VENDAS_FOLLOWUP : FOLLOWUP_INSTRUCTIONS)(input.followupNumber ?? 1) });
 
   const ctx: ToolCtx = {
     companyId: input.companyId,
@@ -214,6 +224,7 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
     contactPhone: input.contactPhone,
     profile: { ...(input.profile ?? {}) },
     dryRun: input.dryRun,
+    persona: kind,
   };
   const used: RunOutput["tools"] = [];
   let tokens = 0;
@@ -221,7 +232,7 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
   const withTools = input.mode === "reply";
 
   for (let loop = 0; loop < 4; loop++) {
-    const res: any = await complete(model, messages, withTools && loop < 3, input.agent.max_tokens);
+    const res: any = await complete(model, messages, withTools && loop < 3, input.agent.max_tokens, kind);
     tokens += res.usage?.total_tokens ?? 0;
     const msg = res.choices?.[0]?.message;
     const calls = (msg?.tool_calls ?? []).filter((c: any) => c.type === "function");
@@ -247,34 +258,41 @@ export async function runAgent(input: RunInput): Promise<RunOutput> {
   // Pediu o print/PDF a quem diz ter reserva (sem reserva no sistema): marca o perfil mesmo se a IA esquecer.
   const askedProof = /\b(print|pdf|comprovante|confirma[cç][aã]o d[aoe])/i.test(text);
   const noReservation = used.some((u) => u.name === "minha_reserva" && (u.result as { encontrada?: boolean })?.encontrada === false);
-  if (askedProof && (noReservation || ctx.profile.tipo === "diz_ter_reserva")) {
+  if (!vendas && askedProof && (noReservation || ctx.profile.tipo === "diz_ter_reserva")) {
     ctx.profile.aguardando_comprovante = true;
     if (!ctx.profile.tipo || ctx.profile.tipo === "outro" || ctx.profile.tipo === "lead") ctx.profile.tipo = "diz_ter_reserva";
   }
 
   // Rede de segurança: pediu comprovante e chegou imagem/documento, mas a IA não passou para a equipe.
   const last = input.history[input.history.length - 1];
-  if (!ctx.handoff && (ctx.profile.aguardando_comprovante || ctx.profile.tipo === "diz_ter_reserva") && last?.direction === "inbound" && ["image", "document"].includes(last.message_type)) {
+  if (!vendas && !ctx.handoff && (ctx.profile.aguardando_comprovante || ctx.profile.tipo === "diz_ter_reserva") && last?.direction === "inbound" && ["image", "document"].includes(last.message_type)) {
     ctx.handoff = { motivo: "comprovante", resumo: "A pessoa enviou o comprovante/print da reserva para conferência." };
   }
 
   // Rede de segurança: a resposta promete que a equipe vai agir, mas a IA não chamou a ferramenta.
   // Sem isso a conversa não pausaria e a equipe não seria avisada.
-  if (!ctx.handoff && input.mode === "reply" && /\b(a|nossa) equipe\b[^.!?\n]{0,60}\b(passa|passar|vai|confirma|responde|envia|d[aá] sequ[eê]ncia|te chama|retorna|entra em contato)/i.test(text)) {
-    const motivo = /valor|pre[cç]o|di[aá]ria|pacote/i.test(text) ? "valor" : /reserva/i.test(text) ? "reserva" : "duvida";
+  if (!ctx.handoff && input.mode === "reply" && /\b((a|nossa) equipe|(o|nosso) time( comercial)?)\b[^.!?\n]{0,60}\b(passa|passar|vai|confirma|responde|envia|manda|agenda|d[aá] sequ[eê]ncia|te chama|retorna|entra em contato)/i.test(text)) {
+    const motivo: HandoffReason = vendas
+      ? /visita/i.test(text) ? "visita" : /ocupa[cç][aã]o|hist[oó]rico|rentab/i.test(text) ? "rentabilidade" : /proposta|condi[cç]/i.test(text) ? "proposta" : "venda"
+      : /valor|pre[cç]o|di[aá]ria|pacote/i.test(text) ? "valor" : /reserva/i.test(text) ? "reserva" : "duvida";
     const p = ctx.profile;
     const resumo = [
       p.nome && `Nome: ${p.nome}`,
       p.checkin && p.checkout && `Datas: ${p.checkin} a ${p.checkout}`,
       (p.adultos || p.criancas) && `Pessoas: ${p.adultos ?? 0} adultos${p.criancas ? ` + ${p.criancas} crianças` : ""}`,
       p.imoveis_interesse?.length && `Interesse: ${p.imoveis_interesse.join(", ")}`,
+      p.objetivo && `Objetivo: ${p.objetivo}`,
+      p.faixa_valor && `Faixa: ${p.faixa_valor}`,
+      p.forma_pagamento && `Pagamento: ${p.forma_pagamento}`,
+      p.decisor && `Decide: ${p.decisor}`,
+      p.prazo && `Prazo: ${p.prazo}`,
       `A IA disse ao contato: "${text.slice(0, 200)}"`,
     ].filter(Boolean).join(" · ");
     ctx.handoff = { motivo, resumo };
   }
 
-  if (!text && ctx.handoff) text = "Já passei para a equipe, que te responde por aqui em breve.";
-  return { text: withSiteCode(toWhatsApp(text), input.siteCode), media: ctx.media ?? [], handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
+  if (!text && ctx.handoff) text = vendas ? "Já passei para o time comercial, que te responde por aqui em breve." : "Já passei para a equipe, que te responde por aqui em breve.";
+  return { text: withSiteCode(toWhatsApp(text), input.siteCode, kind), media: ctx.media ?? [], handoff: ctx.handoff, profile: ctx.profile, tools: used, model, tokens };
 }
 
 /** Transcreve áudios recebidos (guarda em metadata.transcript para não repetir). */
