@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBase64FromMediaMessage } from "./evolution";
+import { uazDownloadMedia } from "./uazapi";
 import { isR2Enabled, r2Upload } from "@/lib/storage/r2";
 import { toFile } from "openai";
 import { getOpenAI } from "@/lib/ai/client";
@@ -81,24 +82,32 @@ export async function rehostInboundMediaDetailed(opts: {
   conversationId: string;
   instance?: string;
   apiKey?: string;
+  /** "uazapi" baixa pela uazapi (token em apiKey); padrão: Evolution. */
+  provider?: string | null;
 }): Promise<{ url: string; mime: string; fileName: string | null; bytes?: Buffer } | { error: string }> {
+  const via = opts.provider === "uazapi" ? "uazapi" : "evolution";
   try {
-    let media: Awaited<ReturnType<typeof getBase64FromMediaMessage>> | null = null;
+    let media: { bytes: Buffer; mimetype: string; fileName: string | null } | null = null;
     let lastErr = "";
     for (let attempt = 1; attempt <= 3 && !media; attempt++) {
       try {
-        media = await getBase64FromMediaMessage(opts.externalId, opts.instance, opts.apiKey);
+        if (via === "uazapi") {
+          media = await uazDownloadMedia(opts.apiKey, opts.externalId);
+        } else {
+          const evo = await getBase64FromMediaMessage(opts.externalId, opts.instance, opts.apiKey);
+          media = { bytes: Buffer.from(evo.base64, "base64"), mimetype: evo.mimetype, fileName: evo.fileName };
+        }
       } catch (e) {
         lastErr = e instanceof Error ? e.message : String(e);
         if (attempt < 3) await sleep(attempt * 1500);
       }
     }
     if (!media) {
-      console.error("[chat-media] Evolution getBase64 falhou:", opts.externalId, lastErr);
-      return { error: `evolution: ${lastErr}`.slice(0, 300) };
+      console.error(`[chat-media] download (${via}) falhou:`, opts.externalId, lastErr);
+      return { error: `${via}: ${lastErr}`.slice(0, 300) };
     }
-    const bytes = Buffer.from(media.base64, "base64");
-    if (bytes.length === 0) return { error: "evolution: mídia vazia" };
+    const bytes = media.bytes;
+    if (bytes.length === 0) return { error: `${via}: mídia vazia` };
     // Strip codec params (e.g. "audio/ogg; codecs=opus") — storage matches the base type.
     const mime = (media.mimetype.split(";")[0] || "application/octet-stream").trim();
     const ext = extForMime(mime);

@@ -3,6 +3,7 @@
  * Processamento de uma mensagem que chegou no WhatsApp (de um contato, ou enviada
  * pelo celular da própria linha). Compartilhado por:
  *  - /api/webhooks/evolution            (webhook direto da Evolution, payload cru)
+ *  - /api/webhooks/uazapi               (webhook direto da uazapi, convertido para o envelope do WhatsApp)
  *  - /api/webhooks/whatsapp/inbound     (legado, via n8n, payload já normalizado)
  *
  * Reações, mensagens apagadas e editadas NÃO viram mensagem nova (alteram a original)
@@ -19,6 +20,7 @@ import { markReengageReply } from "@/lib/reservas-ai/reengage";
 import { isAiEcho, pmsAgentForLine, registerHumanMessage, runDueReplies, scheduleReply } from "@/lib/reservas-ai/control";
 import { createNotification } from "@/lib/notifications/create";
 import { rehostInboundMediaDetailed } from "@/lib/whatsapp/media";
+import { uazTokenFor } from "@/lib/whatsapp/uazapi";
 import { decodeWaMessage, isLegacyPlaceholder, LEGACY_UNSUPPORTED, type DecodedEvent } from "@/lib/whatsapp/decode";
 import { LAG_RESTART_S, restartOnLag } from "@/lib/whatsapp/watchdog";
 import type { Database, WaMessageType } from "@/types/database";
@@ -157,14 +159,17 @@ export async function processInbound(line: LineRow, input: InboundInput): Promis
   let fileName = decoded.fileName ?? input.fileName ?? null;
   let mediaRehostError: string | null = null;
   const isMedia = ["image", "audio", "video", "document"].includes(decoded.messageType);
-  if (isMedia && input.externalId && line.provider === "evolution" && line.provider_instance) {
-    // A mídia chega como URL criptografada do CDN do WhatsApp: baixa já decifrada pela
-    // Evolution e regrava no nosso storage (R2) para aparecer no chat.
+  const canRehost =
+    (line.provider === "evolution" && !!line.provider_instance) || (line.provider === "uazapi" && !!uazTokenFor(line));
+  if (isMedia && input.externalId && canRehost) {
+    // A mídia chega como URL criptografada do CDN do WhatsApp: baixa já decifrada pelo
+    // provedor (Evolution ou uazapi) e regrava no nosso storage (R2) para aparecer no chat.
     const rehosted = await rehostInboundMediaDetailed({
       externalId: input.externalId,
       conversationId: conv.id,
-      instance: line.provider_instance,
-      apiKey: line.provider_token || undefined,
+      instance: line.provider_instance || undefined,
+      apiKey: (line.provider === "uazapi" ? uazTokenFor(line) : line.provider_token) || undefined,
+      provider: line.provider,
     });
     if ("error" in rehosted) {
       mediaRehostError = rehosted.error;

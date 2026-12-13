@@ -11,7 +11,7 @@
 // ===========================================================================
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canonicalBR } from "@/lib/whatsapp/phone";
-import { sendText } from "@/lib/whatsapp/evolution";
+import { sendText } from "@/lib/whatsapp/outbound";
 
 const OPT_OUT_CONFIRMATION = "Tudo bem, você não receberá mais mensagens. 👍";
 /** Recipient ainda "vivo" numa campanha (cadência ativa ou já contatado). */

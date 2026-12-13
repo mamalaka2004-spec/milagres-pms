@@ -7,7 +7,7 @@ import {
   listMessages,
 } from "@/lib/db/queries/whatsapp";
 import { messageSendSchema } from "@/lib/validations/whatsapp";
-import { sendText, sendMedia } from "@/lib/whatsapp/evolution";
+import { sendText, sendMedia } from "@/lib/whatsapp/outbound";
 import { pmsAgentForLine, registerHumanMessage } from "@/lib/reservas-ai/control";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     let externalId: string | undefined;
     let sendError: string | undefined;
 
-    if (line.provider === "evolution") {
+    if (line.provider === "evolution" || line.provider === "uazapi") {
       try {
         const res =
           messageType !== "text" && data.media_url
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         finalStatus = "sent";
       } catch (e) {
         sendError = e instanceof Error ? e.message : String(e);
-        console.error("[whatsapp] Evolution send failed:", sendError);
+        console.error(`[whatsapp] envio (${line.provider}) falhou:`, sendError);
       }
     } else {
       // Non-Evolution provider — legacy outbound webhook (best-effort, optimistic).

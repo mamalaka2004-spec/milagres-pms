@@ -10,13 +10,14 @@
 // ===========================================================================
 import { getOpenAI } from "@/lib/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
+import { toEvolutionRecipient } from "@/lib/whatsapp/evolution";
+import { sendText } from "@/lib/whatsapp/outbound";
 import { nextInWindow, todayISO, TZ } from "./behavior";
 import { siteAvailability } from "./knowledge";
 import { DEFAULT_MODEL, describe, humanize, type HistMsg, isContent } from "./runtime";
 import { ensureSiteCode, hasSiteLink, touchSiteCode, withSiteCode } from "./bridge";
 import { langHint } from "./language";
-import { sendMedia } from "@/lib/whatsapp/evolution";
+import { sendMedia } from "@/lib/whatsapp/outbound";
 import { SITE_URL } from "./knowledge";
 
 const db = () => createAdminClient();
@@ -318,7 +319,7 @@ async function typing(line: any, phone: string, text: string) {
   const base = (process.env.EVOLUTION_API_URL || "").replace(/\/+$/, "");
   const key = line.provider_token || process.env.EVOLUTION_API_KEY;
   const instance = line.provider_instance || process.env.EVOLUTION_DEFAULT_INSTANCE;
-  if (base && key && instance) {
+  if (base && key && instance && line.provider !== "uazapi") {
     await fetch(`${base}/chat/sendPresence/${instance}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: key },

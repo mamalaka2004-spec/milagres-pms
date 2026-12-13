@@ -18,7 +18,7 @@ import {
   QrCode,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { ConnectionModal, STATE_UI, type ConnStatus } from "@/components/whatsapp/connection-modal";
+import { ConnectionModal, STATE_UI, type ConnStatus, canManageConnection } from "@/components/whatsapp/connection-modal";
 import type { Database, WaLinePurpose, WaBusinessHours } from "@/types/database";
 
 type LineRow = Database["public"]["Tables"]["whatsapp_lines"]["Row"];
@@ -263,7 +263,7 @@ function ConnectionCell({ line, onOpen }: { line: LineRow; onOpen: () => void })
 
   useEffect(() => {
     let cancelled = false;
-    if (line.provider !== "evolution" || !line.provider_instance) {
+    if (!canManageConnection(line)) {
       setLoading(false);
       return;
     }
@@ -280,7 +280,7 @@ function ConnectionCell({ line, onOpen }: { line: LineRow; onOpen: () => void })
     return () => { cancelled = true; };
   }, [line.id, line.provider, line.provider_instance]);
 
-  if (line.provider !== "evolution" || !line.provider_instance) {
+  if (!canManageConnection(line)) {
     return <span className="text-[11px] text-gray-300">—</span>;
   }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rehostInboundMediaDetailed, transcribeAudio } from "@/lib/whatsapp/media";
+import { uazTokenFor } from "@/lib/whatsapp/uazapi";
 import {
   apiSuccess,
   apiError,
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     let q = supabase
       .from("whatsapp_messages")
       .select(
-        "id, conversation_id, external_id, message_type, metadata, whatsapp_conversations!inner(company_id, whatsapp_lines!inner(provider, provider_instance, provider_token))",
+        "id, conversation_id, external_id, message_type, metadata, whatsapp_conversations!inner(company_id, whatsapp_lines!inner(provider, provider_instance, provider_token, purpose))",
       )
       .in("message_type", ["image", "audio", "video", "document"])
       .or(include_missing ? "media_url.like.*mmg.whatsapp.net*,media_url.is.null" : "media_url.like.*mmg.whatsapp.net*")
@@ -61,19 +62,21 @@ export async function POST(req: NextRequest) {
       message_type: string;
       metadata: Record<string, unknown> | null;
       whatsapp_conversations: {
-        whatsapp_lines: { provider: string; provider_instance: string | null; provider_token: string | null };
+        whatsapp_lines: { provider: string; provider_instance: string | null; provider_token: string | null; purpose: string | null };
       };
     };
 
     const results: { id: string; ok: boolean; error?: string; transcript?: string | null }[] = [];
     for (const r of (rows ?? []) as unknown as Row[]) {
       const line = r.whatsapp_conversations.whatsapp_lines;
-      if (line.provider !== "evolution" || !line.provider_instance) continue;
+      const ok = (line.provider === "evolution" && !!line.provider_instance) || (line.provider === "uazapi" && !!uazTokenFor(line));
+      if (!ok) continue;
       const out = await rehostInboundMediaDetailed({
         externalId: r.external_id,
         conversationId: r.conversation_id,
-        instance: line.provider_instance,
-        apiKey: line.provider_token || undefined,
+        instance: line.provider_instance || undefined,
+        apiKey: (line.provider === "uazapi" ? uazTokenFor(line) : line.provider_token) || undefined,
+        provider: line.provider,
       });
       if ("error" in out) {
         await (supabase.from("whatsapp_messages") as any) // eslint-disable-line @typescript-eslint/no-explicit-any
