@@ -4,7 +4,10 @@ import { logActivity } from "@/lib/audit/log";
 import { createNotification } from "@/lib/notifications/create";
 import { requireLineAccess } from "@/lib/whatsapp/auth";
 import { getConnectionState, connectInstance, logoutInstance, restartInstance, EVO_UNAUTHORIZED } from "@/lib/whatsapp/evolution";
-import { uazConnect, uazDisconnect, uazGetWebhook, uazSetWebhook, uazStatus, uazTokenFor } from "@/lib/whatsapp/uazapi";
+import {
+  uazConnect, uazDisconnect, uazGetWebhook, uazSetProfileImage, uazSetProfileName, uazSetWebhook, uazStatus, uazTokenFor,
+} from "@/lib/whatsapp/uazapi";
+import { storeChatMedia } from "@/lib/whatsapp/media";
 import {
   apiSuccess,
   apiError,
@@ -57,7 +60,8 @@ export async function GET(request: NextRequest, { params }: Params) {
         const st = await uazStatus(uazToken);
         if (st.state === "open" || !wantConnect) {
           const webhook = st.state === "open" ? await uazapiWebhookInfo(request, uazToken) : undefined;
-          return apiSuccess({ authorized: true, connected: st.state === "open", state: st.state, provider: "uazapi", webhook });
+          const profile = st.state === "open" ? { name: st.profileName ?? null, picUrl: st.profilePicUrl ?? null } : undefined;
+          return apiSuccess({ authorized: true, connected: st.state === "open", state: st.state, provider: "uazapi", webhook, profile });
         }
         const conn = await uazConnect(uazToken, line.phone);
         return apiSuccess({
@@ -120,7 +124,13 @@ export async function POST(request: NextRequest, { params }: Params) {
     const user = await requireFullAccess();
     const { id } = await params;
     const line = await requireLineAccess(user, id);
-    const body = (await request.json().catch(() => ({}))) as { action?: string; force?: boolean };
+    const body = (await request.json().catch(() => ({}))) as {
+      action?: string;
+      force?: boolean;
+      name?: string;
+      /** data URL (image/jpeg|png;base64) da foto nova, ou "remove". */
+      image?: string;
+    };
     const action = body.action;
     const isUaz = line.provider === "uazapi";
     const uazToken = isUaz ? uazTokenFor(line) : null;
@@ -152,7 +162,48 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
     }
 
-    if (action !== "restart" && action !== "logout") return apiError("Ação inválida (restart | logout | webhook)", 400);
+    // uazapi: nome e/ou foto do perfil do WhatsApp. A foto é gravada no nosso storage
+    // e a uazapi recebe o link público.
+    if (action === "profile") {
+      if (!isUaz) return apiError("Disponível só para linhas da uazapi", 400);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (body.name !== undefined && (name.length < 1 || name.length > 25)) {
+        return apiError("O nome do perfil precisa ter de 1 a 25 caracteres", 400);
+      }
+      let imageArg: string | null = null;
+      if (body.image === "remove") imageArg = "remove";
+      else if (typeof body.image === "string") {
+        const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(body.image);
+        if (!m) return apiError("Envie a foto em JPG ou PNG", 400);
+        const bytes = Buffer.from(m[2], "base64");
+        if (bytes.length > 5 * 1024 * 1024) return apiError("A foto passa de 5 MB", 400);
+        const ext = m[1] === "image/png" ? "png" : "jpg";
+        const stored = await storeChatMedia(`profile/${line.id}/${Date.now()}.${ext}`, bytes, { contentType: m[1] });
+        if ("error" in stored) return apiError(`Não consegui guardar a foto: ${stored.error}`, 500);
+        imageArg = stored.url;
+      }
+      if (!name && !imageArg) return apiError("Nada para alterar", 400);
+      try {
+        if (name) await uazSetProfileName(uazToken, name);
+        if (imageArg) await uazSetProfileImage(uazToken, imageArg);
+      } catch (e) {
+        if (e instanceof Error && e.message === EVO_UNAUTHORIZED) return apiError("O token não autoriza esta instância", 403);
+        throw e;
+      }
+      await logActivity({
+        user,
+        action: "whatsapp.line.profile",
+        entityType: "whatsapp_line",
+        entityId: line.id,
+        details: { instance: line.provider_instance, name: name || undefined, image: imageArg ? (imageArg === "remove" ? "removida" : "trocada") : undefined },
+      }).catch(() => null);
+      // A uazapi leva alguns segundos para refletir a foto nova no status.
+      await new Promise((r) => setTimeout(r, 2000));
+      const st = await uazStatus(uazToken).catch(() => null);
+      return apiSuccess({ ok: true, action, profile: { name: st?.profileName ?? (name || null), picUrl: st?.profilePicUrl ?? null } });
+    }
+
+    if (action !== "restart" && action !== "logout") return apiError("Ação inválida (restart | logout | webhook | profile)", 400);
     if (isUaz && action === "restart") return apiError("Reiniciar não está disponível na uazapi", 400);
 
     const key = line.provider_token || undefined;
