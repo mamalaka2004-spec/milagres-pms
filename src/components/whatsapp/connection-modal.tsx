@@ -1,12 +1,13 @@
 "use client";
 
 /**
- * Conexão de uma linha de WhatsApp (Evolution): status, QR para conectar, e — com o
- * número conectado — "Reiniciar conexão" e "Desconectar número". Usado em Ajustes →
+ * Conexão de uma linha de WhatsApp (Evolution ou uazapi): status, QR para conectar, e —
+ * com o número conectado — "Reiniciar conexão" (só Evolution), "Desconectar número" e,
+ * na uazapi, "Ligar recebimento no PMS" (webhook da instância). Usado em Ajustes →
  * WhatsApp e no topo das Conversas, para quem tem acesso à linha.
  */
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, KeyRound, Loader2, Phone, RefreshCw, RotateCw, Unplug, X } from "lucide-react";
+import { AlertCircle, Check, Inbox, KeyRound, Loader2, Phone, RefreshCw, RotateCw, Unplug, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CopyButton } from "@/components/shared/copy-button";
 import type { Database } from "@/types/database";
@@ -28,6 +29,14 @@ export interface ConnStatus {
   state: string; // open | connecting | close | unauthorized | unknown
   qr?: string | null;
   pairingCode?: string | null;
+  provider?: string;
+  /** uazapi: o webhook da instância aponta para o PMS? */
+  webhook?: { active: boolean; current: string | null; target: string; error?: boolean };
+}
+
+/** Linhas que o PMS sabe conectar (Evolution com instância, ou uazapi). */
+export function canManageConnection(line: Pick<LineRow, "provider" | "provider_instance">): boolean {
+  return (line.provider === "evolution" && !!line.provider_instance) || line.provider === "uazapi";
 }
 
 export const STATE_UI: Record<string, { label: string; dot: string; text: string }> = {
@@ -49,6 +58,9 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
   const [action, setAction] = useState<"restart" | "logout" | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [hooking, setHooking] = useState(false);
+  const [hookConflict, setHookConflict] = useState<string | null>(null);
+  const isUaz = line.provider === "uazapi";
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -160,6 +172,29 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
     }
   };
 
+  const enableWebhook = async (force = false) => {
+    setHooking(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const r = await api<{ ok: boolean; conflict?: boolean; current?: string; webhook?: ConnStatus["webhook"] }>(
+        `/api/whatsapp/lines/${line.id}/connection`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "webhook", force }) },
+      );
+      if (r.conflict) {
+        setHookConflict(r.current || "outro endereço");
+        return;
+      }
+      setHookConflict(null);
+      setStatus((prev) => (prev ? { ...prev, webhook: r.webhook } : prev));
+      setNotice(r.webhook?.active ? "Recebimento ligado: as mensagens deste número passam a entrar no PMS." : "Pedido enviado, mas a uazapi não confirmou. Toque de novo em instantes.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Falha ao ligar o recebimento");
+    } finally {
+      setHooking(false);
+    }
+  };
+
   const connected = status?.connected;
   const unauthorized = status?.state === "unauthorized" || status?.authorized === false;
 
@@ -183,9 +218,52 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
             <div className="font-semibold text-emerald-800 text-sm">Número conectado</div>
             <div className="text-xs text-emerald-600">A linha está ativa e pronta para enviar/receber.</div>
           </div>
+          {isUaz && status?.webhook && (
+            status.webhook.active ? (
+              <div className="text-xs text-emerald-700 bg-emerald-50/60 border border-emerald-100 rounded-lg p-2.5 flex items-center gap-2">
+                <Inbox size={14} className="shrink-0" aria-hidden="true" /> Recebimento no PMS ligado: as mensagens deste número entram nas Conversas.
+              </div>
+            ) : hookConflict ? (
+              <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 space-y-2">
+                <p className="text-xs text-amber-900">
+                  Hoje este número entrega as mensagens para outro sistema:
+                  <span className="block font-mono text-[11px] break-all mt-1 text-amber-800">{hookConflict}</span>
+                  Se trocar para o PMS, esse outro sistema para de receber as mensagens deste número.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setHookConflict(null)} disabled={hooking} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-white transition-colors duration-200">
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={() => enableWebhook(true)}
+                    disabled={hooking}
+                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors duration-200"
+                  >
+                    {hooking && <Loader2 size={12} className="animate-spin" aria-hidden="true" />} Sim, trocar para o PMS
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 space-y-2">
+                <p className="text-xs text-amber-900 flex items-start gap-2">
+                  <Inbox size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  {status.webhook.error
+                    ? "Não consegui conferir se as mensagens deste número chegam no PMS."
+                    : "As mensagens deste número ainda não chegam no PMS."}
+                </p>
+                <button
+                  onClick={() => enableWebhook(false)}
+                  disabled={hooking}
+                  className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-gray-300 text-white px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40"
+                >
+                  {hooking ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Inbox size={13} aria-hidden="true" />} Ligar recebimento no PMS
+                </button>
+              </div>
+            )
+          )}
           {!confirmLogout ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
+            <div className={cn("grid grid-cols-1 gap-2", !isUaz && "sm:grid-cols-2")}>
+              {!isUaz && <button
                 onClick={() => runAction("restart")}
                 disabled={action !== null}
                 className="border border-gray-200 hover:bg-gray-50 disabled:opacity-50 text-gray-700 px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40"
@@ -193,7 +271,7 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
               >
                 {action === "restart" ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <RotateCw size={13} aria-hidden="true" />}
                 Reiniciar conexão
-              </button>
+              </button>}
               <button
                 onClick={() => setConfirmLogout(true)}
                 disabled={action !== null}
@@ -232,13 +310,20 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
           <div className="space-y-3">
             <div className="text-xs text-gray-600 bg-amber-50 border border-amber-100 rounded p-2.5 flex items-start gap-2">
               <KeyRound size={14} className="text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                A chave atual não autoriza a instância <strong>{line.provider_instance}</strong>. Cole o
-                <strong> token desta instância</strong> (no Evolution Manager → instância → <em>API Key / token</em>) para
-                conectar pelo PMS.
-              </span>
+              {isUaz ? (
+                <span>
+                  Cole o <strong>token da instância {line.provider_instance || ""}</strong> da uazapi (no painel da uazapi →
+                  toque na instância → <em>Token</em>) para conectar pelo PMS. Ele fica guardado só no PMS.
+                </span>
+              ) : (
+                <span>
+                  A chave atual não autoriza a instância <strong>{line.provider_instance}</strong>. Cole o
+                  <strong> token desta instância</strong> (no Evolution Manager → instância → <em>API Key / token</em>) para
+                  conectar pelo PMS.
+                </span>
+              )}
             </div>
-            <Field label="Token da instância (Evolution)">
+            <Field label={isUaz ? "Token da instância (uazapi)" : "Token da instância (Evolution)"}>
               <input
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
@@ -344,7 +429,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export function ConnectionPill({ line }: { line: LineRow }) {
   const [status, setStatus] = useState<ConnStatus | null>(null);
   const [open, setOpen] = useState(false);
-  const usable = line.provider === "evolution" && !!line.provider_instance;
+  const usable = canManageConnection(line);
 
   const refresh = async () => {
     try {
@@ -368,7 +453,7 @@ export function ConnectionPill({ line }: { line: LineRow }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        title="Conexão do WhatsApp: reiniciar, desconectar ou conectar por QR"
+        title="Conexão do WhatsApp: status, desconectar ou conectar por QR"
         className="ml-auto shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/40"
       >
         <span className={cn("inline-block w-2 h-2 rounded-full", ui.dot)} />

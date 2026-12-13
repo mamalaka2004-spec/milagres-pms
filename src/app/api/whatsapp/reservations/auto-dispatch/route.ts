@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendText } from "@/lib/whatsapp/evolution";
+import { sendText } from "@/lib/whatsapp/outbound";
 import { findOrCreateConversation, appendMessage } from "@/lib/db/queries/whatsapp";
 import { resolveGuideForReservation, signGuidePdf } from "@/lib/db/queries/guides";
 import { buildWelcomeMessage } from "@/lib/whatsapp/welcome";

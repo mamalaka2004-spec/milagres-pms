@@ -22,7 +22,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveAgentForLine } from "@/lib/db/queries/ai-agents";
 import { createNotification } from "@/lib/notifications/create";
-import { sendMedia, sendText, toEvolutionRecipient } from "@/lib/whatsapp/evolution";
+import { toEvolutionRecipient } from "@/lib/whatsapp/evolution";
+import { sendMedia, sendText } from "@/lib/whatsapp/outbound";
 import { inHours, nextInWindow, resolveBehavior, type Behavior } from "./behavior";
 import { balloons, runAgent, summarize, transcribePending, DEFAULT_MODEL, type HistMsg } from "./runtime";
 import type { Profile } from "./tools";
@@ -223,7 +224,7 @@ async function typing(line: any, phone: string, text: string) {
   const base = (process.env.EVOLUTION_API_URL || "").replace(/\/+$/, "");
   const key = line.provider_token || process.env.EVOLUTION_API_KEY;
   const instance = line.provider_instance || process.env.EVOLUTION_DEFAULT_INSTANCE;
-  if (base && key && instance) {
+  if (base && key && instance && line.provider !== "uazapi") {
     const number = toEvolutionRecipient(phone);
     await fetch(`${base}/chat/sendPresence/${instance}`, {
       method: "POST",
