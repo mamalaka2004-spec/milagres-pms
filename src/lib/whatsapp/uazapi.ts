@@ -96,6 +96,9 @@ export interface UazConnection {
   state: "open" | "connecting" | "close" | "unknown";
   qrBase64?: string;
   pairingCode?: string;
+  /** Nome e foto do perfil do WhatsApp (quando a uazapi informa). */
+  profileName?: string;
+  profilePicUrl?: string;
   raw?: unknown;
 }
 
@@ -119,6 +122,8 @@ function parseConnection(raw: any): UazConnection { // eslint-disable-line @type
     state,
     qrBase64: qr ? (qr.startsWith("data:") ? qr : `data:image/png;base64,${qr}`) : undefined,
     pairingCode: pair || undefined,
+    profileName: inst?.profileName || raw?.profileName || undefined,
+    profilePicUrl: inst?.profilePicUrl || raw?.profilePicUrl || undefined,
     raw,
   };
 }
@@ -202,4 +207,16 @@ export async function uazDownloadMedia(
   const headerMime = res.headers.get("content-type")?.split(";")[0];
   const finalMime = raw.mimetype || raw.mimeType ? mimetype : headerMime || mimetype;
   return { bytes, mimetype: finalMime, fileName: raw.fileName || null };
+}
+
+/* ─────────────────────── Perfil do WhatsApp ─────────────────────── */
+
+/** Troca o nome do perfil do número conectado. */
+export async function uazSetProfileName(token: string | null | undefined, name: string): Promise<void> {
+  await uaz(token, "/profile/name", { body: { name } });
+}
+
+/** Troca a foto do perfil: link público da imagem (JPEG/PNG), base64, ou "remove" para apagar. */
+export async function uazSetProfileImage(token: string | null | undefined, image: string): Promise<void> {
+  await uaz(token, "/profile/image", { body: { image }, timeoutMs: 45_000 });
 }

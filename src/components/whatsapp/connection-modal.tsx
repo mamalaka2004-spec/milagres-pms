@@ -7,7 +7,7 @@
  * WhatsApp e no topo das Conversas, para quem tem acesso à linha.
  */
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Inbox, KeyRound, Loader2, Phone, RefreshCw, RotateCw, Unplug, X } from "lucide-react";
+import { AlertCircle, Camera, Check, Inbox, KeyRound, Loader2, Phone, RefreshCw, RotateCw, Unplug, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CopyButton } from "@/components/shared/copy-button";
 import type { Database } from "@/types/database";
@@ -32,6 +32,142 @@ export interface ConnStatus {
   provider?: string;
   /** uazapi: o webhook da instância aponta para o PMS? */
   webhook?: { active: boolean; current: string | null; target: string; error?: boolean };
+  /** uazapi: nome e foto atuais do perfil do WhatsApp. */
+  profile?: { name: string | null; picUrl: string | null };
+}
+
+/** Corta a imagem no centro (quadrada), reduz para 640 px e devolve JPEG em data URL. */
+async function toSquareJpeg(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("Não consegui abrir essa imagem"));
+      i.src = url;
+    });
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const out = Math.min(640, side);
+    const canvas = document.createElement("canvas");
+    canvas.width = out;
+    canvas.height = out;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Seu navegador não conseguiu preparar a foto");
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+    return canvas.toDataURL("image/jpeg", 0.9);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Nome e foto do perfil do WhatsApp (linhas da uazapi). */
+function ProfileEditor({ lineId, profile, onSaved }: {
+  lineId: string;
+  profile: { name: string | null; picUrl: string | null };
+  onSaved: (p: { name: string | null; picUrl: string | null }, msg: string) => void;
+}) {
+  const [name, setName] = useState(profile.name ?? "");
+  const [busy, setBusy] = useState<"name" | "photo" | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const save = async (payload: { name?: string; image?: string }, kind: "name" | "photo") => {
+    setBusy(kind);
+    setErr(null);
+    try {
+      const r = await api<{ profile: { name: string | null; picUrl: string | null } }>(`/api/whatsapp/lines/${lineId}/connection`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "profile", ...payload }),
+      });
+      onSaved(r.profile, kind === "name" ? "Nome do perfil atualizado no WhatsApp." : "Foto do perfil atualizada no WhatsApp.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Falha ao atualizar o perfil");
+      if (kind === "photo") setPreview(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setErr(null);
+    try {
+      const dataUrl = await toSquareJpeg(f);
+      setPreview(dataUrl);
+      await save({ image: dataUrl }, "photo");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Não consegui usar essa imagem");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const pic = preview || profile.picUrl;
+  const nameChanged = name.trim() !== (profile.name ?? "").trim() && name.trim().length > 0;
+
+  return (
+    <div className="border border-gray-100 rounded-lg p-3 space-y-3">
+      <div className="text-xs font-semibold text-gray-700">Perfil do WhatsApp</div>
+      <div className="flex items-center gap-3">
+        <div className="relative w-16 h-16 rounded-full overflow-hidden bg-gray-100 shrink-0 flex items-center justify-center">
+          {pic ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={pic} alt="Foto do perfil" className="w-full h-full object-cover" />
+          ) : (
+            <UserRound size={28} className="text-gray-400" aria-hidden="true" />
+          )}
+          {busy === "photo" && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
+              <Loader2 size={18} className="animate-spin text-brand-600" aria-hidden="true" />
+            </div>
+          )}
+        </div>
+        <div className="flex-1 min-w-0 space-y-1">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={busy !== null}
+            className="border border-gray-200 hover:bg-gray-50 disabled:opacity-50 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors duration-200"
+          >
+            <Camera size={13} aria-hidden="true" /> Trocar foto
+          </button>
+          <p className="text-[11px] text-gray-400 leading-snug">JPG ou PNG. O WhatsApp mostra em círculo: deixe o logo ou o rosto no centro.</p>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png"
+            className="hidden"
+            onChange={(e) => onFile(e.target.files?.[0])}
+          />
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={25}
+          placeholder="Nome do perfil"
+          aria-label="Nome do perfil do WhatsApp"
+          className="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400/40"
+        />
+        <button
+          type="button"
+          onClick={() => save({ name: name.trim() }, "name")}
+          disabled={!nameChanged || busy !== null}
+          className="bg-brand-500 hover:bg-brand-600 disabled:bg-gray-300 text-white px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors duration-200"
+        >
+          {busy === "name" && <Loader2 size={12} className="animate-spin" aria-hidden="true" />} Salvar
+        </button>
+      </div>
+      {err && (
+        <div className="text-xs text-red-600 flex items-start gap-1.5">
+          <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" /> {err}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Linhas que o PMS sabe conectar (Evolution com instância, ou uazapi). */
@@ -218,6 +354,16 @@ export function ConnectionModal({ line, onClose, onChanged }: { line: LineRow; o
             <div className="font-semibold text-emerald-800 text-sm">Número conectado</div>
             <div className="text-xs text-emerald-600">A linha está ativa e pronta para enviar/receber.</div>
           </div>
+          {isUaz && status?.profile && (
+            <ProfileEditor
+              lineId={line.id}
+              profile={status.profile}
+              onSaved={(p, msg) => {
+                setStatus((prev) => (prev ? { ...prev, profile: p } : prev));
+                setNotice(msg);
+              }}
+            />
+          )}
           {isUaz && status?.webhook && (
             status.webhook.active ? (
               <div className="text-xs text-emerald-700 bg-emerald-50/60 border border-emerald-100 rounded-lg p-2.5 flex items-center gap-2">
