@@ -43,7 +43,7 @@ export async function touchSiteCode(convId: string) {
 const SITE_RE = new RegExp(`${SITE_URL.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}[^\\s<>"')\\]*]*`, "g");
 
 /** Coloca o código da conversa (e a origem WhatsApp) em todo link do site no texto. */
-export function withSiteCode(text: string, code?: string | null): string {
+export function withSiteCode(text: string, code?: string | null, medium: "reservas" | "vendas" = "reservas"): string {
   if (!code || !text) return text;
   return text.replace(SITE_RE, (raw) => {
     const tail = raw.match(/[.,;:!?]+$/)?.[0] ?? "";
@@ -53,7 +53,7 @@ export function withSiteCode(text: string, code?: string | null): string {
       u.searchParams.set("m", code);
       if (!u.searchParams.get("utm_source")) {
         u.searchParams.set("utm_source", "whatsapp");
-        u.searchParams.set("utm_medium", "reservas");
+        u.searchParams.set("utm_medium", medium);
       }
       return u.toString() + tail;
     } catch {

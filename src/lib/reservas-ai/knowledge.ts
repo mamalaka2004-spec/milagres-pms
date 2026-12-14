@@ -19,6 +19,23 @@ export async function siteKnowledge(): Promise<string> {
   }
 }
 
+let salesCache: { text: string; at: number } | null = null;
+
+/** Base dos imóveis à venda (mesma da página de vendas e da Mila de Vendas do site), cache de 1 h. */
+export async function siteSalesKnowledge(): Promise<string> {
+  if (salesCache && Date.now() - salesCache.at < 60 * 60_000) return salesCache.text;
+  try {
+    const res = await fetch(`${SITE_URL}/api/agente/base-vendas`, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(6000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    salesCache = { text, at: Date.now() };
+    return text;
+  } catch (e) {
+    console.error("[mila-vendas] base de vendas do site indisponível:", e instanceof Error ? e.message : e);
+    return salesCache?.text ?? "";
+  }
+}
+
 export type SiteAvail = {
   checkin: string;
   checkout: string;
